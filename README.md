@@ -1,71 +1,25 @@
-# Bing 壁纸 (Bing Wallpaper Tool)
+# 寰宇星图（v4.0.100）
 
-一款极简、纯净、无广告、高性能的 Android Bing 每日壁纸工具。
+纯净、无广告、零后台常驻、面向 Android 7.0 ~ Android 17（API 24 ~ 37）与澎湃 OS 深度优化的 Bing 每日高清壁纸与完整 APK/APKS 提取工具。
 
-## 🌟 核心特性
+- **Application ID**：`com.aistudio.bingwallpaper.app`（永久固定；Debug 版自动隔离为 `.debug`）
+- **当前版本**：`4.0.100`（`versionCode = 400100`）
+- **核心原则**：零付费墙、零广告、零常驻前台服务、零私有反射接口、全功能免费开放
 
-- **一键设置壁纸**：轻松获取 Bing 官方每日高清壁纸并一键应用。
-- **自定义应用范围**：支持选择“仅桌面”、“仅锁屏”或“桌面和锁屏同时设置”。
-- **高清实时预览**：内置今日壁纸预览及摄影故事 / 标题版权信息展示。
-- **打开应用自动更换**：开启后，每次打开应用瞬间完成壁纸更换并自动退出，零打扰。
-- **每日定时后台更新**：集成 Android 系统 WorkManager，支持每日后台自动安静更换壁纸。
-- **极轻极快**：无广告、无会员、不常驻后台，安装包小，内存占用低于 15MB，缓存自动覆盖控制在 2MB 以内。
+## 核心能力
 
----
+1. **Bing 每日壁纸与近 8 天星图画廊**
+   - 自动适配竖屏/横屏/平板/折叠屏，支持「官方自适应高清」与「UHD 4K 区域裁剪」。
+   - 采用 `BitmapRegionDecoder` 局部区域解码与 `inSampleSize` 降采样，UHD 处理内存峰值 `<10MB`（规避 Android 17 `App memory limits` 查杀）。
+   - 支持仅桌面、仅锁屏、桌面+锁屏双设、断网离线浏览、保存到系统相册（`MediaStore.Images` 免权限）。
+2. **零常驻后台定时与多快捷入口**
+   - `WorkManager` 每日周期调度 + 同日幂等去重 + `SystemEventReceiver`（开机/升级/时间/时区/Android 17 时区偏移校准补跑，绝不启前台服务）。
+   - Android 原生桌面小部件（严格满足 Android 17 `mMaxWidgetBitmapMemory` 内存上限并带零位图兜底，同时合法豁免受限待机分组）、控制中心快捷开关（`TileService` 主动模式）、应用静态/固定快捷方式与无闪烁 `QuickApplyActivity`。
+   - 内置「后台运行与系统诊断」面板，调用 `isBackgroundRestricted`、`WorkInfo.stopReason`、`ApplicationExitInfo`、Android 16/17 `JobScheduler` Pending Reason 统计，问题一目了然。
+3. **高完整度 APK / Split APK（`.apks`）提取器**
+   - 适配澎湃 OS / TAF `com.android.permission.GET_INSTALLED_APPS` 运行时权限检测与授权引导。
+   - Android 10+ 经 `MediaStore.Downloads`（`IS_PENDING` 原子提交）导出至 `Download/寰宇星图/APK/`，无需存储权限；支持 SAF 自定义导出目录与 Android 7~9 兼容。
+   - Split APK 采用 `ZipEntry.STORED` 零二次压缩极速归档并附带含逐分包 SHA-256 的 `info.json`，支持串行批量提取进度/取消回滚、完整 `.apks` 分享（显式 `ClipData` + `FLAG_GRANT_READ_URI_PERMISSION`）与签名指纹查看。
 
-## 📁 项目结构
+## 项目结构
 
-```
-.
-├── app/
-│   ├── src/
-│   │   ├── main/
-│   │   │   ├── java/com/example/
-│   │   │   │   ├── data/
-│   │   │   │   │   ├── BingImage.kt               # Bing 壁纸数据模型
-│   │   │   │   │   ├── BingWallpaperRepository.kt # 网络请求、缓存管理与 WallpaperManager 设置
-│   │   │   │   │   └── PreferencesManager.kt      # 轻量本地配置存储
-│   │   │   │   ├── ui/
-│   │   │   │   │   ├── theme/                     # Compose Material 3 配色与主题
-│   │   │   │   │   ├── HomeScreen.kt              # 极简单页面 Compose 界面
-│   │   │   │   │   └── WallpaperViewModel.kt      # ViewModel 状态管理
-│   │   │   │   ├── worker/
-│   │   │   │   │   └── WallpaperWorker.kt         # WorkManager 定时后台更新任务
-│   │   │   │   ├── BootReceiver.kt                # 开机自动恢复定时任务广播接收器
-│   │   │   │   └── MainActivity.kt                # 应用主入口与自动更换逻辑
-│   │   │   ├── res/                               # 矢量图标、字符串与主题资源
-│   │   │   └── AndroidManifest.xml                # 权限声明与组件注册
-│   └── build.gradle.kts                           # Gradle 构建配置
-├── metadata.json                                  # AI Studio 平台应用标识
-└── settings.gradle.kts                            # 项目设置
-```
-
----
-
-## 🛠 编译与构建说明
-
-### 环境要求
-- Android Studio Ladybug 或更高版本
-- JDK 11 / 17
-- Android SDK (API 24 ~ API 36)
-
-### 编译步骤
-1. 使用 Android Studio 打开根目录。
-2. Sync Gradle 项目。
-3. 运行 Gradle 任务编译 APK：
-   ```bash
-   ./gradlew assembleDebug
-   ```
-   或生成 Release 包：
-   ```bash
-   ./gradlew assembleRelease
-   ```
-
----
-
-## 📡 接口说明
-
-使用 Bing 官方 API 接口：
-`https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt=zh-CN`
-
-获取 `images[0].url` 拼接 `https://cn.bing.com` 下载超清壁纸，并通过系统 `WallpaperManager` 进行原生壁纸设置。

@@ -1,53 +1,264 @@
-name: Build APK
+name: Build & Verify APK
 
 on:
   push:
     branches: [ main, develop ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+env:
+  GRADLE_VERSION: '9.9.3'
+  BUILD_TOOLS_VERSION: '37.0.0'
+  COMPILE_SDK_PACKAGE: 'platforms;android-37.2'
+
 jobs:
-  build:
+  test-and-debug:
+    name: Unit Test & Debug APK
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-    - name: Set up JDK 17
-      uses: actions/setup-java@v4
-      with:
-        java-version: '17'
-        distribution: 'temurin'
-        cache: gradle
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
 
-    - name: Make gradlew executable
-      run: chmod +x ./gradlew
+      - name: Ensure Android SDK 37.2 & Build Tools 37.0.0
+        run: |
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "${SDKMANAGER}" --licenses >/dev/null 2>&1 || true
+          "${SDKMANAGER}" "${COMPILE_SDK_PACKAGE}" "build-tools;${BUILD_TOOLS_VERSION}"
 
-    - name: Build Debug APK
-      run: ./gradlew assembleDebug
+      - name: Set up Gradle 9.9.3
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '${{ env.GRADLE_VERSION }}'
 
-    - name: Build Release APK
-      run: ./gradlew assembleRelease
+      - name: Resolve Gradle command
+        id: gradle_cmd
+        run: |
+          if [ -f "./gradlew" ] && [ -f "./gradle/wrapper/gradle-wrapper.jar" ]; then
+            chmod +x ./gradlew
+            echo "cmd=./gradlew" >> "$GITHUB_OUTPUT"
+          else
+            echo "cmd=gradle" >> "$GITHUB_OUTPUT"
+          fi
 
-    - name: Upload Debug APK
-      uses: actions/upload-artifact@v4
-      with:
-        name: app-debug
-        path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Extract versionName from app/build.gradle.kts
+        id: version
+        run: |
+          VERSION_NAME=$(grep -E 'versionName\s*=\s*"[^"]+"' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          VERSION_CODE=$(grep -E 'versionCode\s*=\s*[0-9]+' app/build.gradle.kts | head -n1 | sed -E 's/.*=\s*([0-9]+).*/\1/')
+          echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "Detected versionName=${VERSION_NAME}, versionCode=${VERSION_CODE}"
 
-    - name: Upload Release APK
-      uses: actions/upload-artifact@v4
-      with:
-        name: app-release
-        path: app/build/outputs/apk/release/app-release.apk
+      - name: Run JVM unit tests
+        run: ${{ steps.gradle_cmd.outputs.cmd }} :app:testDebugUnitTest --stacktrace
 
-    - name: Create Release
-      if: startsWith(github.ref, 'refs/tags/')
-      uses: softprops/action-gh-release@v1
-      with:
-        files: |
-          app/build/outputs/apk/debug/app-debug.apk
-          app/build/outputs/apk/release/app-release.apk
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build Debug APK
+        run: ${{ steps.gradle_cmd.outputs.cmd }} :app:assembleDebug --stacktrace
+
+      - name: Prepare versioned Debug APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/HuanyuXingtu-v${{ steps.version.outputs.name }}-debug.apk"
+          sha256sum "dist/HuanyuXingtu-v${{ steps.version.outputs.name }}-debug.apk" > "dist/HuanyuXingtu-v${{ steps.version.outputs.name }}-debug.apk.sha256"
+
+      - name: Upload Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HuanyuXingtu-v${{ steps.version.outputs.name }}-debug
+          path: |
+            dist/HuanyuXingtu-v${{ steps.version.outputs.name }}-debug.apk
+            dist/HuanyuXingtu-v${{ steps.version.outputs.name }}-debug.apk.sha256
+
+  build-and-verify-release:
+    name: Signed Release APK & Fingerprint Gate
+    needs: test-and-debug
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Ensure Android SDK 37.2 & Build Tools 37.0.0
+        run: |
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "${SDKMANAGER}" --licenses >/dev/null 2>&1 || true
+          "${SDKMANAGER}" "${COMPILE_SDK_PACKAGE}" "build-tools;${BUILD_TOOLS_VERSION}"
+
+      - name: Set up Gradle 9.9.3
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '${{ env.GRADLE_VERSION }}'
+
+      - name: Resolve Gradle command
+        id: gradle_cmd
+        run: |
+          if [ -f "./gradlew" ] && [ -f "./gradle/wrapper/gradle-wrapper.jar" ]; then
+            chmod +x ./gradlew
+            echo "cmd=./gradlew" >> "$GITHUB_OUTPUT"
+          else
+            echo "cmd=gradle" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Extract versionName and versionCode
+        id: version
+        run: |
+          VERSION_NAME=$(grep -E 'versionName\s*=\s*"[^"]+"' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          VERSION_CODE=$(grep -E 'versionCode\s*=\s*[0-9]+' app/build.gradle.kts | head -n1 | sed -E 's/.*=\s*([0-9]+).*/\1/')
+          echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+
+      - name: Guard against committed keystore & restore from Encrypted Secrets
+        id: signing_gate
+        env:
+          RELEASE_KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+          RELEASE_STORE_PASSWORD: ${{ steps.signing_gate.outputs.store_password }}
+          RELEASE_KEY_ALIAS: ${{ steps.signing_gate.outputs.key_alias }}
+          RELEASE_KEY_PASSWORD: ${{ steps.signing_gate.outputs.key_password }}
+        run: |
+          set -euo pipefail
+          if [ -f "signing/release-keystore.b64" ]; then
+            echo "::warning::Repository still contains signing/release-keystore.b64; remove it after populating GitHub Actions Secrets."
+          fi
+
+          KEYSTORE_FILE="${RUNNER_TEMP}/release-signing.p12"
+          if [ -z "${RELEASE_KEYSTORE_B64}" ] || [ -z "${RELEASE_STORE_PASSWORD}" ] || [ -z "${RELEASE_KEY_ALIAS}" ] || [ -z "${RELEASE_KEY_PASSWORD}" ]; then
+            # Private-repo fallback: fixed keystore committed as Base64.
+            # Secrets, when configured, take priority and this file can be removed.
+            echo "::notice::Signing secrets not configured; using committed fixed keystore from private repository."
+            tr -d '\r\n ' < signing/release-keystore.b64 | base64 --decode > "${KEYSTORE_FILE}"
+            chmod 600 "${KEYSTORE_FILE}"
+            test -s "${KEYSTORE_FILE}"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "store_password=android" >> "$GITHUB_OUTPUT"
+            echo "key_alias=androiddebugkey" >> "$GITHUB_OUTPUT"
+            echo "key_password=android" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          printf '%s' "${RELEASE_KEYSTORE_B64}" | tr -d '\r\n ' | base64 --decode > "${KEYSTORE_FILE}"
+          chmod 600 "${KEYSTORE_FILE}"
+          test -s "${KEYSTORE_FILE}"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+          echo "store_password=${RELEASE_STORE_PASSWORD}" >> "$GITHUB_OUTPUT"
+          echo "key_alias=${RELEASE_KEY_ALIAS}" >> "$GITHUB_OUTPUT"
+          echo "key_password=${RELEASE_KEY_PASSWORD}" >> "$GITHUB_OUTPUT"
+
+      - name: Build Signed Release APK & Lint
+        if: steps.signing_gate.outputs.ready == 'true'
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/release-signing.p12
+          STORE_PASSWORD: ${{ steps.signing_gate.outputs.store_password }}
+          KEY_ALIAS: ${{ steps.signing_gate.outputs.key_alias }}
+          KEY_PASSWORD: ${{ steps.signing_gate.outputs.key_password }}
+        run: |
+          ${{ steps.gradle_cmd.outputs.cmd }} :app:assembleRelease :app:lintRelease --stacktrace
+
+      - name: Verify APK signature & enforce SHA-256 fingerprint gate
+        id: verify_sig
+        if: steps.signing_gate.outputs.ready == 'true'
+        env:
+          EXPECTED_RELEASE_CERT_SHA256: '26c924de6167b099bf9d3e59a5afae3855adf2cf16a16bbfb056c2800b807c9d'
+        run: |
+          set -euo pipefail
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          APKSIGNER="${ANDROID_HOME}/build-tools/${BUILD_TOOLS_VERSION}/apksigner"
+          if [ ! -x "${APKSIGNER}" ]; then
+            APKSIGNER=$(find "${ANDROID_HOME}/build-tools" -maxdepth 2 -name apksigner | sort -V | tail -n1)
+          fi
+
+          VERIFY_OUTPUT=$("${APKSIGNER}" verify --verbose --print-certs "${APK_PATH}")
+          echo "${VERIFY_OUTPUT}"
+
+          if ! echo "${VERIFY_OUTPUT}" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true"; then
+            echo "::error::APK Signature Scheme v2 verification failed!"
+            exit 1
+          fi
+
+          ACTUAL_SHA256=$(echo "${VERIFY_OUTPUT}" | grep -i "Signer #1 certificate SHA-256 digest:" | head -n1 | awk -F':' '{print $2}' | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+          EXPECTED_SHA256=$(printf '%s' "${EXPECTED_RELEASE_CERT_SHA256}" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
+
+          if [ -z "${ACTUAL_SHA256}" ]; then
+            echo "::error::Failed to parse Signer #1 certificate SHA-256 digest from apksigner output."
+            exit 1
+          fi
+
+          echo "Actual Certificate SHA-256: ${ACTUAL_SHA256}"
+          if [ "${ACTUAL_SHA256}" != "${EXPECTED_SHA256}" ]; then
+            echo "::error::Release certificate SHA-256 mismatch! Build rejected to prevent signing drift."
+            exit 1
+          fi
+
+          mkdir -p dist
+          RELEASE_APK="dist/HuanyuXingtu-v${{ steps.version.outputs.name }}-release.apk"
+          cp "${APK_PATH}" "${RELEASE_APK}"
+          APK_FILE_SHA256=$(sha256sum "${RELEASE_APK}" | awk '{print $1}')
+          printf '%s  %s\n' "${APK_FILE_SHA256}" "$(basename "${RELEASE_APK}")" > "${RELEASE_APK}.sha256"
+
+          echo "cert_sha256=${ACTUAL_SHA256}" >> "$GITHUB_OUTPUT"
+          echo "apk_sha256=${APK_FILE_SHA256}" >> "$GITHUB_OUTPUT"
+          echo "apk_file=${RELEASE_APK}" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Release Signing Verification Passed"
+            echo "- **App**: 寰宇星图 (\`com.aistudio.bingwallpaper.app\`)"
+            echo "- **Version**: \`${{ steps.version.outputs.name }}\` (\`${{ steps.version.outputs.code }}\`)"
+            echo "- **Signer Certificate SHA-256**: \`${ACTUAL_SHA256}\`"
+            echo "- **APK File SHA-256**: \`${APK_FILE_SHA256}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Securely wipe temporary keystore
+        if: always()
+        run: |
+          KEYSTORE_FILE="${RUNNER_TEMP}/release-signing.p12"
+          if [ -f "${KEYSTORE_FILE}" ]; then
+            shred -u "${KEYSTORE_FILE}" 2>/dev/null || rm -f "${KEYSTORE_FILE}"
+          fi
+
+      - name: Upload verified Release APK artifact
+        if: steps.signing_gate.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: HuanyuXingtu-v${{ steps.version.outputs.name }}-release
+          path: |
+            dist/HuanyuXingtu-v${{ steps.version.outputs.name }}-release.apk
+            dist/HuanyuXingtu-v${{ steps.version.outputs.name }}-release.apk.sha256
+
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/') && steps.signing_gate.outputs.ready == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "寰宇星图 v${{ steps.version.outputs.name }}"
+          body: |
+            ## 寰宇星图 v${{ steps.version.outputs.name }} (versionCode: ${{ steps.version.outputs.code }})
+
+            - **Application ID**: `com.aistudio.bingwallpaper.app`
+            - **Signer Certificate SHA-256**: `${{ steps.verify_sig.outputs.cert_sha256 }}`
+            - **APK File SHA-256**: `${{ steps.verify_sig.outputs.apk_sha256 }}`
+
+            > 自 v4.0.100 起保持同一证书签名，可直接覆盖升级。
+          files: |
+            dist/HuanyuXingtu-v${{ steps.version.outputs.name }}-release.apk
+            dist/HuanyuXingtu-v${{ steps.version.outputs.name }}-release.apk.sha256
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

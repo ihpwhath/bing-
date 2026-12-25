@@ -1,0 +1,21 @@
+# R8 Startup Profile (HRF) for primary classes.dex layout optimization
+Lcom/example/HuanyuApplication;
+HSPLcom/example/HuanyuApplication;->onCreate()V
+HSPLcom/example/HuanyuApplication;->newImageLoader()Lcoil/ImageLoader;
+Lcom/example/MainActivity;
+HSPLcom/example/MainActivity;->onCreate(Landroid/os/Bundle;)V
+Lcom/example/data/PreferencesManager;
+HSPLcom/example/data/PreferencesManager;->**(**)**
+Lcom/example/data/BingWallpaperRepository;
+HSPLcom/example/data/BingWallpaperRepository;->loadCachedArchiveSnapshot(**)**
+Lcom/example/data/WallpaperMath;
+Lcom/example/ui/WallpaperViewModel;
+HSPLcom/example/ui/WallpaperViewModel;->ensureInitialized()V
+Lcom/example/ui/WallpaperScreenKt;
+Lcom/example/ui/theme/ThemeKt;
+Lcom/example/ui/components/HuanyuComponentsKt;
+Ltop/yukonga/miuix/kmp/theme/MiuixTheme;
+Ltop/yukonga/miuix/kmp/theme/ThemeController;
+Ltop/yukonga/miuix/kmp/basic/ScaffoldKt;
+Ltop/yukonga/miuix/kmp/basic/TopAppBarKt;
+Ltop/yukonga/miuix/kmp/basic/CardKt;

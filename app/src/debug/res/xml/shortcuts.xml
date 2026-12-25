@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_wallpaper"
+        android:shortcutId="quick_apply_wallpaper"
+        android:shortcutLongLabel="@string/shortcut_quick_apply_long"
+        android:shortcutShortLabel="@string/shortcut_quick_apply_short">
+        <intent
+            android:action="com.aistudio.bingwallpaper.action.QUICK_APPLY"
+            android:targetClass="com.example.QuickApplyActivity"
+            android:targetPackage="com.aistudio.bingwallpaper.app.debug" />
+    </shortcut>
+
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_package"
+        android:shortcutId="open_apk_extractor"
+        android:shortcutLongLabel="@string/shortcut_extractor_long"
+        android:shortcutShortLabel="@string/shortcut_extractor_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.example.MainActivity"
+            android:targetPackage="com.aistudio.bingwallpaper.app.debug">
+            <extra
+                android:name="start_route"
+                android:value="extractor" />
+        </intent>
+    </shortcut>
+</shortcuts>

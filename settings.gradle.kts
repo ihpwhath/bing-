@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "旋风壁纸"
+rootProject.name = "寰宇星图"
 
 include(":app")

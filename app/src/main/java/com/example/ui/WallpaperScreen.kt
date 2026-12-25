@@ -1,528 +1,1152 @@
 package com.example.ui
 
-import android.app.Activity
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.BuildConfig
+import com.example.R
+import com.example.diagnostics.BackgroundHealthChecker
+import com.example.diagnostics.BackgroundHealthReport
+import com.example.diagnostics.BackgroundHealthSummary
+import com.example.ui.components.FloatingBottomBar
+import com.example.ui.components.ShimmerPlaceholder
+import com.example.ui.components.StarfieldCanvas
+import com.example.ui.components.StatusBadge
+import com.example.ui.theme.SemanticErrorBgDark
+import com.example.ui.theme.SemanticErrorBgLight
+import com.example.ui.theme.SemanticErrorDark
+import com.example.ui.theme.SemanticErrorLight
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.SmallTopAppBar
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WallpaperScreen(
     onNavigateToExtractor: () -> Unit,
-    viewModel: WallpaperViewModel = viewModel()
+    viewModel: WallpaperViewModel = viewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val autoExitCountdown by viewModel.autoExitCountdown.collectAsState()
-    val resolutionMode by viewModel.resolutionMode.collectAsState()
-    val wallpaperTarget by viewModel.wallpaperTarget.collectAsState()
-    val autoChangeOnLaunch by viewModel.autoChangeOnLaunch.collectAsState()
-    val cacheSize by viewModel.cacheSize.collectAsState()
-    val context = LocalContext.current
+    val settings by viewModel.settings.collectAsState()
+    val healthSummary by viewModel.healthSummary.collectAsState()
+    val healthReport by viewModel.healthReport.collectAsState()
+    val isRefreshing by viewModel.isRefreshing.collectAsState()
 
-    var isRefreshing by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     var showFullscreenPreview by remember { mutableStateOf(false) }
 
-    val rotationAngle by animateFloatAsState(
-        targetValue = if (isRefreshing) 360f else 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "RefreshRotation"
-    )
+    val legacyGalleryPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) viewModel.saveCurrentToGallery()
+    }
 
-    LaunchedEffect(Unit) {
-        viewModel.init(context)
+    val requestSaveToGallery: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        ) {
+            viewModel.saveCurrentToGallery()
+        } else {
+            legacyGalleryPermLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
     }
 
     LaunchedEffect(Unit) {
-        viewModel.exitAppEvent.collect {
-            (context as? Activity)?.finish()
-        }
+        viewModel.ensureInitialized()
+    }
+
+    val refreshRotation = if (isRefreshing) {
+        val transition = rememberInfiniteTransition(label = "refresh_spin")
+        val angle by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(900, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "spin_angle",
+        )
+        angle
+    } else {
+        0f
     }
 
     Scaffold(
+        modifier = Modifier.fillMaxSize(),
         topBar = {
-            CenterAlignedTopAppBar(
-                title = { Text("旋风壁纸", fontWeight = FontWeight.Bold) },
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                    containerColor = Color.Transparent,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                ),
+            SmallTopAppBar(
+                title = "寰宇星图",
                 actions = {
-                    IconButton(onClick = {
-                        isRefreshing = true
-                        viewModel.loadBingWallpaper(context)
-                    }) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "刷新",
-                            modifier = Modifier.rotate(if (isRefreshing && uiState is WallpaperUiState.Loading) rotationAngle else 0f)
-                        )
-                    }
-
-                    var expanded by remember { mutableStateOf(false) }
-                    IconButton(onClick = { expanded = true }) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "菜单")
-                    }
-                    DropdownMenu(
-                        expanded = expanded,
-                        onDismissRequest = { expanded = false }
+                    IconButton(
+                        onClick = { viewModel.loadArchive(forceRefreshImage = true) },
+                        enabled = !isRefreshing,
                     ) {
-                        DropdownMenuItem(
-                            text = { Text("APK 提取器", fontWeight = FontWeight.Medium) },
-                            leadingIcon = { Icon(Icons.Outlined.Build, contentDescription = null) },
-                            onClick = {
-                                expanded = false
-                                onNavigateToExtractor()
-                            }
+                        Icon(
+                            painter = painterResource(R.drawable.ic_refresh),
+                            contentDescription = "刷新壁纸",
+                            tint = MiuixTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .rotate(refreshRotation),
                         )
                     }
-                }
+                    IconButton(onClick = onNavigateToExtractor) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_package),
+                            contentDescription = "APK 提取器",
+                            tint = MiuixTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                },
             )
         },
         bottomBar = {
-            if (uiState is WallpaperUiState.Success) {
-                val state = uiState as WallpaperUiState.Success
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 3.dp,
-                    shadowElevation = 8.dp
+            val state = uiState as? WallpaperUiState.Success
+            if (state != null) {
+                FloatingBottomBar {
+                    Button(
+                        onClick = requestSaveToGallery,
+                        enabled = state.imageFile != null && !state.isSavingToGallery && !state.isDownloadingSelected,
+                        colors = ButtonDefaults.buttonColors(),
+                        modifier = Modifier.height(48.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_save_gallery),
+                            contentDescription = "保存到相册",
+                            tint = MiuixTheme.colorScheme.onSecondaryVariant,
+                            modifier = Modifier.size(19.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (state.isSavingToGallery) "保存中…" else "存相册",
+                            style = MiuixTheme.textStyles.body2,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MiuixTheme.colorScheme.onSecondaryVariant,
+                        )
+                    }
+
+                    Button(
+                        onClick = { viewModel.applyWallpaperNow() },
+                        enabled = state.imageFile != null && !state.isSettingWallpaper && !state.isDownloadingSelected,
+                        colors = ButtonDefaults.buttonColorsPrimary(),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
+                    ) {
+                        if (state.isSettingWallpaper) {
+                            InfiniteProgressIndicator(modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "正在设置壁纸…",
+                                style = MiuixTheme.textStyles.body1,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MiuixTheme.colorScheme.onPrimary,
+                            )
+                        } else {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_wallpaper),
+                                contentDescription = null,
+                                tint = MiuixTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(19.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "设为壁纸",
+                                style = MiuixTheme.textStyles.body1,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MiuixTheme.colorScheme.onPrimary,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MiuixTheme.colorScheme.surface),
+        ) {
+            StarfieldCanvas(modifier = Modifier.fillMaxSize())
+
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            ) {
+                val isExpandedWidth = maxWidth >= 600.dp
+
+                if (isExpandedWidth) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1.05f)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState()),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            WallpaperPreviewSection(
+                                uiState = uiState,
+                                isExpandedWidth = true,
+                                onRetry = { viewModel.loadArchive(forceRefreshImage = true) },
+                                onSelectArchiveIndex = { viewModel.selectArchiveIndex(it) },
+                                onOpenFullscreen = { showFullscreenPreview = true },
+                            )
+                            Spacer(modifier = Modifier.height(24.dp))
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .weight(0.95f)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            SettingsAndHealthSection(
+                                settings = settings,
+                                healthSummary = healthSummary,
+                                healthReport = healthReport,
+                                onSetAutoChangeOnLaunch = viewModel::setAutoChangeOnLaunch,
+                                onSetDailyAutoUpdate = viewModel::setDailyAutoUpdate,
+                                onSetDailyWifiOnly = viewModel::setDailyWifiOnly,
+                                onSetDailyIntervalHours = viewModel::setDailyIntervalHours,
+                                onSetResolutionMode = viewModel::setResolutionMode,
+                                onSetWallpaperTarget = viewModel::setWallpaperTarget,
+                                onSetPerfLoggingEnabled = viewModel::setPerfLoggingEnabled,
+                                onClearCache = viewModel::clearCache,
+                                onPinWidget = { viewModel.requestPinWidget(context) },
+                                onAddTile = { viewModel.requestAddQsTile(context) },
+                                onPinShortcut = { viewModel.requestPinQuickApplyShortcut(context) },
+                                onTestBackground = viewModel::triggerBackgroundTestNow,
+                                onRefreshHealth = viewModel::refreshFullHealthReport,
+                                onOpenExtractor = onNavigateToExtractor,
+                            )
+                            Spacer(modifier = Modifier.height(24.dp))
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        WallpaperPreviewSection(
+                            uiState = uiState,
+                            isExpandedWidth = false,
+                            onRetry = { viewModel.loadArchive(forceRefreshImage = true) },
+                            onSelectArchiveIndex = { viewModel.selectArchiveIndex(it) },
+                            onOpenFullscreen = { showFullscreenPreview = true },
+                        )
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        SettingsAndHealthSection(
+                            settings = settings,
+                            healthSummary = healthSummary,
+                            healthReport = healthReport,
+                            onSetAutoChangeOnLaunch = viewModel::setAutoChangeOnLaunch,
+                            onSetDailyAutoUpdate = viewModel::setDailyAutoUpdate,
+                            onSetDailyWifiOnly = viewModel::setDailyWifiOnly,
+                            onSetDailyIntervalHours = viewModel::setDailyIntervalHours,
+                            onSetResolutionMode = viewModel::setResolutionMode,
+                            onSetWallpaperTarget = viewModel::setWallpaperTarget,
+                            onSetPerfLoggingEnabled = viewModel::setPerfLoggingEnabled,
+                            onClearCache = viewModel::clearCache,
+                            onPinWidget = { viewModel.requestPinWidget(context) },
+                            onAddTile = { viewModel.requestAddQsTile(context) },
+                            onPinShortcut = { viewModel.requestPinQuickApplyShortcut(context) },
+                            onTestBackground = viewModel::triggerBackgroundTestNow,
+                            onRefreshHealth = viewModel::refreshFullHealthReport,
+                            onOpenExtractor = onNavigateToExtractor,
+                        )
+
+                        Spacer(modifier = Modifier.height(28.dp))
+                    }
+                }
+            }
+        }
+    }
+
+    val successState = uiState as? WallpaperUiState.Success
+    if (showFullscreenPreview && successState?.imageFile != null) {
+        FullscreenWallpaperDialog(
+            imageFile = successState.imageFile,
+            title = successState.currentImage.title,
+            onDismiss = { showFullscreenPreview = false },
+            onApply = {
+                showFullscreenPreview = false
+                viewModel.applyWallpaperNow()
+            },
+        )
+    }
+}
+
+@Composable
+private fun WallpaperPreviewSection(
+    uiState: WallpaperUiState,
+    isExpandedWidth: Boolean,
+    onRetry: () -> Unit,
+    onSelectArchiveIndex: (Int) -> Unit,
+    onOpenFullscreen: () -> Unit,
+) {
+    val previewAspect = if (isExpandedWidth) 16f / 10f else 9f / 14.5f
+    val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
+
+    AnimatedContent(
+        targetState = uiState,
+        transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(220)) },
+        label = "wallpaper_state",
+    ) { state ->
+        when (state) {
+            is WallpaperUiState.Loading -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(previewAspect),
+                    contentAlignment = Alignment.BottomStart,
                 ) {
+                    ShimmerPlaceholder(
+                        modifier = Modifier.fillMaxSize(),
+                        cornerRadius = 22.dp,
+                    )
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        Text(
+                            text = "正在拉取 Bing 每日高清壁纸…",
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                }
+            }
+
+            is WallpaperUiState.Error -> {
+                val errBg = if (isDark) SemanticErrorBgDark else SemanticErrorBgLight
+                val errFg = if (isDark) SemanticErrorDark else SemanticErrorLight
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(previewAspect)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(errBg),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(24.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_warning),
+                            contentDescription = null,
+                            tint = errFg,
+                            modifier = Modifier.size(40.dp),
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = state.message,
+                            style = MiuixTheme.textStyles.body2,
+                            color = errFg,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(modifier = Modifier.height(18.dp))
+                        TextButton(
+                            text = "重新拉取",
+                            onClick = onRetry,
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                        )
+                    }
+                }
+            }
+
+            is WallpaperUiState.Success -> {
+                val currentImage = state.currentImage
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .aspectRatio(previewAspect)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(MiuixTheme.colorScheme.surfaceContainer)
+                            .clickable(enabled = state.imageFile != null) { onOpenFullscreen() },
                     ) {
-                        Button(
-                            onClick = { viewModel.applyWallpaperNow(context) },
+                        if (state.imageFile != null) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(LocalContext.current)
+                                    .data(state.imageFile)
+                                    .memoryCacheKey("${state.imageFile.absolutePath}_${state.imageFile.lastModified()}")
+                                    .crossfade(true)
+                                    .build(),
+                                contentDescription = currentImage.title,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                            )
+                        } else {
+                            ShimmerPlaceholder(
+                                modifier = Modifier.fillMaxSize(),
+                                cornerRadius = 22.dp,
+                            )
+                        }
+
+                        if (state.isDownloadingSelected && state.imageFile != null) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.28f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                InfiniteProgressIndicator(modifier = Modifier.size(28.dp))
+                            }
+                        }
+
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(50.dp),
-                            enabled = !state.isSettingWallpaper,
-                            shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            )
+                                .fillMaxHeight(0.45f)
+                                .align(Alignment.BottomCenter)
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.80f)),
+                                    )
+                                ),
+                        )
+
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(18.dp),
                         ) {
-                            if (state.isSettingWallpaper) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    strokeWidth = 2.5.dp
+                            StatusBadge(
+                                text = formatCompactDate(currentImage.endDate),
+                                containerColor = Color.Black.copy(alpha = 0.48f),
+                                contentColor = Color.White,
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = currentImage.title,
+                                style = MiuixTheme.textStyles.title3,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (currentImage.copyright.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = currentImage.copyright,
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    color = Color.White.copy(alpha = 0.86f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text("正在设置壁纸…", fontWeight = FontWeight.Bold)
-                            } else {
-                                Icon(Icons.Default.Wallpaper, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("设为壁纸", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    if (!state.statusMessage.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = state.statusMessage,
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            )
+                        }
+                    }
+
+                    if (state.archive.size > 1) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        SmallTitle(text = "近 8 天星图画廊")
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(horizontal = 2.dp),
+                        ) {
+                            itemsIndexed(state.archive, key = { _, item -> item.stableId }) { index, item ->
+                                val selected = index == state.selectedIndex
+                                val cardShape = RoundedCornerShape(14.dp)
+                                Column(
+                                    modifier = Modifier
+                                        .width(128.dp)
+                                        .clip(cardShape)
+                                        .background(
+                                            if (selected) {
+                                                MiuixTheme.colorScheme.primaryContainer
+                                            } else {
+                                                MiuixTheme.colorScheme.surfaceContainer
+                                            }
+                                        )
+                                        .then(
+                                            if (selected) {
+                                                Modifier.border(
+                                                    BorderStroke(1.25.dp, MiuixTheme.colorScheme.primary),
+                                                    cardShape,
+                                                )
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .clickable { onSelectArchiveIndex(index) }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                ) {
+                                    Text(
+                                        text = if (index == 0) "今日" else formatCompactDate(item.endDate),
+                                        style = MiuixTheme.textStyles.footnote2,
+                                        color = if (selected) {
+                                            MiuixTheme.colorScheme.primary
+                                        } else {
+                                            MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                        },
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Text(
+                                        text = item.title,
+                                        style = MiuixTheme.textStyles.footnote1,
+                                        color = MiuixTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
         }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(innerPadding)
-                .padding(horizontal = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            
-            autoExitCountdown?.let { seconds ->
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .padding(16.dp)
-                            .fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Timer, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = "将在 $seconds 秒后自动退出应用",
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                        }
-                        TextButton(
-                            onClick = { viewModel.cancelAutoExit() },
-                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onErrorContainer)
-                        ) {
-                            Text("取消", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
+    }
+}
 
-            AnimatedContent(
-                targetState = uiState,
-                transitionSpec = {
-                    fadeIn(animationSpec = tween(600)) togetherWith fadeOut(animationSpec = tween(600))
-                },
-                label = "UiStateAnimation"
-            ) { state ->
-                when (state) {
-                    is WallpaperUiState.Loading -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(9f / 16f)
-                                .clip(RoundedCornerShape(24.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                CircularProgressIndicator()
-                                Spacer(modifier = Modifier.height(16.dp))
-                                Text("正在拉取 Bing 最新壁纸…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                    is WallpaperUiState.Error -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(9f / 16f)
-                                .clip(RoundedCornerShape(24.dp))
-                                .background(MaterialTheme.colorScheme.errorContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
-                                Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(48.dp))
-                                Spacer(modifier = Modifier.height(16.dp))
-                                Text(state.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
-                                Spacer(modifier = Modifier.height(24.dp))
-                                Button(onClick = { viewModel.loadBingWallpaper(context) }) {
-                                    Icon(Icons.Default.Refresh, contentDescription = null)
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("重试")
-                                }
-                            }
-                        }
-                    }
-                    is WallpaperUiState.Success -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(9f / 16f)
-                                .clip(RoundedCornerShape(24.dp))
-                                .shadow(6.dp, RoundedCornerShape(24.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable { showFullscreenPreview = true }
-                        ) {
-                            if (state.imageFile != null) {
-                                AsyncImage(
-                                    model = ImageRequest.Builder(LocalContext.current)
-                                        .data(state.imageFile)
-                                        .crossfade(true)
-                                        .build(),
-                                    contentDescription = state.bingImage.title,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
-                                )
-                            }
+@Composable
+private fun SettingsAndHealthSection(
+    settings: WallpaperSettingsState,
+    healthSummary: BackgroundHealthSummary?,
+    healthReport: BackgroundHealthReport?,
+    onSetAutoChangeOnLaunch: (Boolean) -> Unit,
+    onSetDailyAutoUpdate: (Boolean) -> Unit,
+    onSetDailyWifiOnly: (Boolean) -> Unit,
+    onSetDailyIntervalHours: (Int) -> Unit,
+    onSetResolutionMode: (Int) -> Unit,
+    onSetWallpaperTarget: (Int) -> Unit,
+    onSetPerfLoggingEnabled: (Boolean) -> Unit,
+    onClearCache: () -> Unit,
+    onPinWidget: () -> Unit,
+    onAddTile: () -> Unit,
+    onPinShortcut: () -> Unit,
+    onTestBackground: () -> Unit,
+    onRefreshHealth: () -> Unit,
+    onOpenExtractor: () -> Unit,
+) {
+    val context = LocalContext.current
+    val intervalItems = remember { listOf("每 12 小时检查", "每 24 小时检查") }
+    val resolutionItems = remember { listOf("官方自适应高清", "UHD 4K 区域裁剪") }
+    val targetItems = remember { listOf("桌面 + 锁屏", "仅桌面", "仅锁屏") }
 
-                            // Gradient overlay for text readability
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.verticalGradient(
-                                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)),
-                                            startY = 500f
-                                        )
-                                    )
-                            )
+    Column(modifier = Modifier.fillMaxWidth()) {
+        SmallTitle(text = "壁纸与定时设置")
 
-                            Column(
-                                modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .padding(20.dp)
-                            ) {
-                                Text(
-                                    text = state.bingImage.title,
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Outlined.Info, contentDescription = null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = state.bingImage.copyright,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = Color.White.copy(alpha = 0.85f)
-                                    )
-                                }
-                            }
-                        }
+        Card(modifier = Modifier.fillMaxWidth()) {
+            SwitchPreference(
+                title = "启动时静默自动更换",
+                summary = "打开应用即秒换今日壁纸并退出（同日 CST 幂等零流量短路）",
+                checked = settings.autoChangeOnLaunch,
+                onCheckedChange = onSetAutoChangeOnLaunch,
+            )
 
-                        // Fullscreen Image Preview Dialog
-                        if (showFullscreenPreview && state.imageFile != null) {
-                            Dialog(
-                                onDismissRequest = { showFullscreenPreview = false },
-                                properties = DialogProperties(usePlatformDefaultWidth = false)
-                            ) {
-                                var scale by remember { mutableFloatStateOf(1f) }
-                                var offset by remember { mutableStateOf(Offset.Zero) }
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
 
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(Color.Black)
-                                        .pointerInput(Unit) {
-                                            detectTransformGestures { _, pan, zoom, _ ->
-                                                scale = (scale * zoom).coerceIn(1f, 3f)
-                                                if (scale > 1f) {
-                                                    offset = Offset(offset.x + pan.x, offset.y + pan.y)
-                                                } else {
-                                                    offset = Offset.Zero
-                                                }
-                                            }
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    AsyncImage(
-                                        model = ImageRequest.Builder(LocalContext.current)
-                                            .data(state.imageFile)
-                                            .crossfade(true)
-                                            .build(),
-                                        contentDescription = state.bingImage.title,
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .graphicsLayer(
-                                                scaleX = scale,
-                                                scaleY = scale,
-                                                translationX = offset.x,
-                                                translationY = offset.y
-                                            ),
-                                        contentScale = ContentScale.Fit
-                                    )
+            SwitchPreference(
+                title = "每日后台自动更换",
+                summary = "零常驻 WorkManager 调度，窗口对齐 00:15 CST 充电/Wi-Fi 时段",
+                checked = settings.dailyAutoUpdateEnabled,
+                onCheckedChange = onSetDailyAutoUpdate,
+            )
 
-                                    // Top bar controls in fullscreen
-                                    Row(
-                                        modifier = Modifier
-                                            .align(Alignment.TopCenter)
-                                            .fillMaxWidth()
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    listOf(Color.Black.copy(alpha = 0.7f), Color.Transparent)
-                                                )
-                                            )
-                                            .padding(horizontal = 16.dp, vertical = 40.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        IconButton(onClick = { showFullscreenPreview = false }) {
-                                            Icon(Icons.Default.Close, contentDescription = "关闭", tint = Color.White)
-                                        }
-
-                                        Text(
-                                            text = state.bingImage.title,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Bold
-                                        )
-
-                                        IconButton(onClick = {
-                                            scale = 1f
-                                            offset = Offset.Zero
-                                        }) {
-                                            Icon(Icons.Default.ZoomOutMap, contentDescription = "重置缩放", tint = Color.White)
-                                        }
-                                    }
-
-                                    // Bottom apply action bar
-                                    Button(
-                                        onClick = {
-                                            showFullscreenPreview = false
-                                            viewModel.applyWallpaperNow(context)
-                                        },
-                                        modifier = Modifier
-                                            .align(Alignment.BottomCenter)
-                                            .padding(bottom = 36.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer)
-                                    ) {
-                                        Icon(Icons.Default.Wallpaper, contentDescription = null)
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text("设为当前壁纸", fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (uiState is WallpaperUiState.Success && (uiState as WallpaperUiState.Success).statusMessage != null) {
-                Spacer(modifier = Modifier.height(16.dp))
-                Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Text(
-                        text = (uiState as WallpaperUiState.Success).statusMessage!!,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
+            AnimatedVisibility(visible = settings.dailyAutoUpdateEnabled) {
+                Column {
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    SwitchPreference(
+                        title = "仅在 Wi-Fi 下自动更新",
+                        summary = "关闭后允许移动网络后台拉取壁纸",
+                        checked = settings.dailyWifiOnly,
+                        onCheckedChange = onSetDailyWifiOnly,
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    OverlayDropdownPreference(
+                        title = "后台检查周期",
+                        summary = "对齐 Bing 中国区零点更新，降低早晨视觉滞后",
+                        items = intervalItems,
+                        selectedIndex = if (settings.dailyIntervalHours <= 12) 0 else 1,
+                        onSelectedIndexChange = { idx ->
+                            onSetDailyIntervalHours(if (idx == 0) 12 else 24)
+                        },
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(28.dp))
-            
-            // Settings Section
-            Column(modifier = Modifier.fillMaxWidth()) {
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+
+            OverlayDropdownPreference(
+                title = "壁纸清晰度",
+                summary = "UHD 模式采用 BitmapRegionDecoder 局部解码，峰值堆 <10MB",
+                items = resolutionItems,
+                selectedIndex = settings.resolutionMode.coerceIn(0, 1),
+                onSelectedIndexChange = onSetResolutionMode,
+            )
+
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+
+            OverlayDropdownPreference(
+                title = "应用位置",
+                summary = "双设采用单次原子 setStream，减少系统取色重绘",
+                items = targetItems,
+                selectedIndex = settings.wallpaperTarget.coerceIn(0, 2),
+                onSelectedIndexChange = onSetWallpaperTarget,
+            )
+
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+
+            ArrowPreference(
+                title = "本地壁纸缓存",
+                summary = "自动滚动清理（10 MB 上限），当前占用 ${settings.cacheSize}，点击立即清理",
+                onClick = onClearCache,
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        SmallTitle(text = "系统快捷入口与工具")
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            ArrowPreference(
+                title = "添加桌面小部件",
+                summary = "合规豁免 Android 13–17 与澎湃 OS 受限待机分组",
+                onClick = onPinWidget,
+            )
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            ArrowPreference(
+                title = "添加到控制中心磁贴",
+                summary = "主动模式零常驻，点击即托管加急 WorkManager 换图",
+                onClick = onAddTile,
+            )
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            ArrowPreference(
+                title = "创建桌面「一键换壁纸」快捷方式",
+                summary = "无闪烁快速更换今日壁纸",
+                onClick = onPinShortcut,
+            )
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            ArrowPreference(
+                title = "APK / APKS 提取器",
+                summary = "零拷贝单包分享 · 单遍高速 Split 打包 · 签名校验",
+                onClick = onOpenExtractor,
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        BackgroundHealthCard(
+            summary = healthSummary,
+            report = healthReport,
+            perfLoggingEnabled = settings.perfLoggingEnabled,
+            onSetPerfLoggingEnabled = onSetPerfLoggingEnabled,
+            onExpandOrRefresh = onRefreshHealth,
+            onTestBackground = onTestBackground,
+            onOpenAppSettings = { BackgroundHealthChecker.openAppDetailsSettings(context) },
+            onOpenBatterySettings = { BackgroundHealthChecker.openBatteryOptimizationSettings(context) },
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
+        Text(
+            text = "寰宇星图 v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · 纯净无广告",
+            style = MiuixTheme.textStyles.footnote2,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun BackgroundHealthCard(
+    summary: BackgroundHealthSummary?,
+    report: BackgroundHealthReport?,
+    perfLoggingEnabled: Boolean,
+    onSetPerfLoggingEnabled: (Boolean) -> Unit,
+    onExpandOrRefresh: () -> Unit,
+    onTestBackground: () -> Unit,
+    onOpenAppSettings: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    SmallTitle(text = "后台运行与系统诊断")
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        val collapsedSummary = when {
+            summary == null -> "点此展开按需采集系统调度与内存诊断"
+            summary.isBackgroundRestricted -> "检测到系统省电限制，点此展开查看优化建议"
+            summary.dailyAutoUpdateEnabled ->
+                "每日更新已启用 · 桌面小部件 ${summary.activeWidgetCount} 个（点此展开详情）"
+            else -> "每日更新未开启 · 桌面小部件 ${summary.activeWidgetCount} 个（点此展开）"
+        }
+
+        BasicComponent(
+            title = "系统调度健康体检",
+            summary = collapsedSummary,
+            onClick = {
+                val next = !expanded
+                expanded = next
+                if (next && report == null) {
+                    onExpandOrRefresh()
+                }
+            },
+            endActions = {
                 Text(
-                    text = "偏好设置",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 8.dp, bottom = 12.dp)
+                    text = if (expanded) "收起" else "展开",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
                 )
-                
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                ) {
-                    Column {
-                        ListItem(
-                            headlineContent = { Text("启动时自动更换", style = MaterialTheme.typography.titleMedium) },
-                            supportingContent = { Text("打开应用时自动下载并设为壁纸") },
-                            leadingContent = {
-                                Icon(Icons.Outlined.AutoMode, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            },
-                            trailingContent = {
-                                Switch(
-                                    checked = autoChangeOnLaunch,
-                                    onCheckedChange = { viewModel.setAutoChangeOnLaunch(it) }
+            },
+        )
+
+        AnimatedVisibility(visible = expanded) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+
+                if (report == null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        InfiniteProgressIndicator(modifier = Modifier.size(18.dp))
+                        Text(
+                            text = "正在按需采集 WorkManager / JobScheduler / 待机分桶状态…",
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                } else {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        HealthKeyValueRow("定时任务状态", report.periodicWorkState)
+                        HealthKeyValueRow(
+                            "后台省电管控",
+                            if (report.isBackgroundRestricted) "已被系统限制" else "正常放行",
+                        )
+                        HealthKeyValueRow(
+                            "电池优化豁免",
+                            if (report.isIgnoringBatteryOptimizations) "已设为无限制" else "受系统智能省电管控",
+                        )
+                        HealthKeyValueRow("应用待机分桶", report.appStandbyBucketLabel)
+                        HealthKeyValueRow(
+                            "活跃桌面小部件",
+                            if (report.activeWidgetCount > 0) "${report.activeWidgetCount} 个（已豁免受限桶）"
+                            else "0 个（建议添加以豁免受限桶）",
+                        )
+                        report.lastWorkStopReason?.let { HealthKeyValueRow("上次中断原因", it) }
+                        report.lastMemoryLimiterExit?.let { HealthKeyValueRow("内存限额记录", it) }
+
+                        for (diag in report.pendingJobDiagnostics) {
+                            Text(
+                                text = "• $diag",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+
+                        if (report.isXiaomiDevice) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MiuixTheme.colorScheme.primaryContainer)
+                                    .padding(12.dp),
+                            ) {
+                                Text(
+                                    text = "澎湃 OS 建议：1) 添加本应用桌面小部件可合法豁免待机冻结；2) 如需极高定时准点率，可在应用详情将省电策略设为「无限制」并允许「自启动」；3) 如锁屏壁纸未变化，请检查是否开启了「锁屏画报」。",
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    color = MiuixTheme.colorScheme.onPrimaryContainer,
                                 )
-                            },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                        )
-                        
-                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                            }
+                        }
 
-                        ListItem(
-                            headlineContent = { Text("壁纸版本", style = MaterialTheme.typography.titleMedium) },
-                            supportingContent = {
-                                Row(modifier = Modifier.padding(top = 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    FilterChip(
-                                        selected = resolutionMode == 0,
-                                        onClick = { viewModel.setResolutionMode(context, 0) },
-                                        label = { Text("官方原版") },
-                                        shape = RoundedCornerShape(16.dp)
-                                    )
-                                    FilterChip(
-                                        selected = resolutionMode == 1,
-                                        onClick = { viewModel.setResolutionMode(context, 1) },
-                                        label = { Text("UHD 高清") },
-                                        shape = RoundedCornerShape(16.dp)
-                                    )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Button(
+                                onClick = onOpenAppSettings,
+                                colors = ButtonDefaults.buttonColors(),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(
+                                    text = "应用详情/省电",
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    color = MiuixTheme.colorScheme.onSecondaryVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                            Button(
+                                onClick = onOpenBatterySettings,
+                                colors = ButtonDefaults.buttonColors(),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(
+                                    text = "电池优化页",
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    color = MiuixTheme.colorScheme.onSecondaryVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Button(
+                                onClick = onTestBackground,
+                                colors = ButtonDefaults.buttonColorsPrimary(),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(
+                                    text = "触发后台测试",
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    color = MiuixTheme.colorScheme.onPrimary,
+                                    maxLines = 1,
+                                )
+                            }
+                            Button(
+                                onClick = onExpandOrRefresh,
+                                colors = ButtonDefaults.buttonColors(),
+                                modifier = Modifier.weight(0.65f),
+                            ) {
+                                Text(
+                                    text = "刷新诊断",
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    color = MiuixTheme.colorScheme.onSecondaryVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+
+                        if (report.recentLogs.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = "最近执行记录（${report.recentLogs.size} 条）",
+                                style = MiuixTheme.textStyles.footnote1,
+                                fontWeight = FontWeight.Bold,
+                                color = MiuixTheme.colorScheme.onSurface,
+                            )
+                            val fmt = remember { SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault()) }
+                            report.recentLogs.take(5).forEach { log ->
+                                val statusTag = when {
+                                    log.skipped -> "幂等跳过"
+                                    log.success -> "成功"
+                                    else -> "失败"
                                 }
-                            },
-                            leadingContent = {
-                                Icon(Icons.Outlined.HighQuality, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                                Text(
+                                    text = "${fmt.format(Date(log.timestampMillis))} [$statusTag · ${log.triggerSource} · ${log.durationMs}ms] ${log.message}",
+                                    style = MiuixTheme.textStyles.footnote2,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    SwitchPreference(
+                        title = "性能基准日志（Logcat HuanyuPerf）",
+                        summary = "默认关闭；开启后输出冷启/扫描/提取吞吐耗时，供真机实测",
+                        checked = perfLoggingEnabled,
+                        onCheckedChange = onSetPerfLoggingEnabled,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HealthKeyValueRow(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = label,
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = value,
+            style = MiuixTheme.textStyles.footnote1,
+            fontWeight = FontWeight.SemiBold,
+            color = MiuixTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun FullscreenWallpaperDialog(
+    imageFile: File,
+    title: String,
+    onDismiss: () -> Unit,
+    onApply: () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        var scale by remember { mutableFloatStateOf(1f) }
+        var offset by remember { mutableStateOf(Offset.Zero) }
+        var showOverlay by remember { mutableStateOf(true) }
+        var boxSize by remember { mutableStateOf(IntSize.Zero) }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .onSizeChanged { boxSize = it }
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = { showOverlay = !showOverlay },
+                        onDoubleTap = {
+                            if (scale > 1.1f) {
+                                scale = 1f
+                                offset = Offset.Zero
+                            } else {
+                                scale = 2.2f
+                            }
+                        },
+                    )
+                }
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        val nextScale = (scale * zoom).coerceIn(1f, 3.5f)
+                        scale = nextScale
+                        if (nextScale > 1f) {
+                            val maxX = boxSize.width * (nextScale - 1f) / 2f
+                            val maxY = boxSize.height * (nextScale - 1f) / 2f
+                            offset = Offset(
+                                x = (offset.x + pan.x).coerceIn(-maxX, maxX),
+                                y = (offset.y + pan.y).coerceIn(-maxY, maxY),
+                            )
+                        } else {
+                            offset = Offset.Zero
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current)
+                    .data(imageFile)
+                    .memoryCacheKey("${imageFile.absolutePath}_${imageFile.lastModified()}")
+                    .crossfade(true)
+                    .build(),
+                contentDescription = title,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer(
+                        scaleX = scale,
+                        scaleY = scale,
+                        translationX = offset.x,
+                        translationY = offset.y,
+                    ),
+                contentScale = ContentScale.Fit,
+            )
+
+            if (showOverlay) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent),
+                            )
                         )
-
-                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-                        ListItem(
-                            headlineContent = { Text("应用位置", style = MaterialTheme.typography.titleMedium) },
-                            supportingContent = {
-                                Row(modifier = Modifier.padding(top = 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    FilterChip(
-                                        selected = wallpaperTarget == 0,
-                                        onClick = { viewModel.setWallpaperTarget(0) },
-                                        label = { Text("全部") },
-                                        shape = RoundedCornerShape(16.dp)
-                                    )
-                                    FilterChip(
-                                        selected = wallpaperTarget == 1,
-                                        onClick = { viewModel.setWallpaperTarget(1) },
-                                        label = { Text("桌面") },
-                                        shape = RoundedCornerShape(16.dp)
-                                    )
-                                    FilterChip(
-                                        selected = wallpaperTarget == 2,
-                                        onClick = { viewModel.setWallpaperTarget(2) },
-                                        label = { Text("锁屏") },
-                                        shape = RoundedCornerShape(16.dp)
-                                    )
-                                }
-                            },
-                            leadingContent = {
-                                Icon(Icons.Outlined.Wallpaper, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                        .statusBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_close),
+                            contentDescription = "关闭",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp),
                         )
-
-                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-                        ListItem(
-                            headlineContent = { Text("缓存大小", style = MaterialTheme.typography.titleMedium) },
-                            trailingContent = { Text(cacheSize, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold) },
-                            leadingContent = {
-                                Icon(Icons.Outlined.Storage, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                    }
+                    Text(
+                        text = title,
+                        style = MiuixTheme.textStyles.headline2,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 8.dp),
+                        textAlign = TextAlign.Center,
+                    )
+                    IconButton(
+                        onClick = {
+                            scale = 1f
+                            offset = Offset.Zero
+                        }
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_zoom_reset),
+                            contentDescription = "重置缩放",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp),
                         )
                     }
                 }
+
+                Button(
+                    onClick = onApply,
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 24.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_wallpaper),
+                        contentDescription = null,
+                        tint = MiuixTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "设为当前壁纸",
+                        style = MiuixTheme.textStyles.body1,
+                        color = MiuixTheme.colorScheme.onPrimary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
-            
-            Spacer(modifier = Modifier.height(100.dp))
         }
     }
+}
+
+private fun formatCompactDate(raw: String): String {
+    if (raw.length != 8) return raw.ifBlank { "今日" }
+    return "${raw.substring(0, 4)}-${raw.substring(4, 6)}-${raw.substring(6, 8)}"
 }
