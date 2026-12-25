@@ -1,9 +1,9 @@
-# 寰宇星图（v4.0.100）
+# 寰宇星图（v5.0.5）
 
-纯净、无广告、零后台常驻、面向 Android 7.0 ~ Android 17（API 24 ~ 37）与澎湃 OS 深度优化的 Bing 每日高清壁纸与完整 APK/APKS 提取工具。
+纯净、无广告、零后台常驻、面向 Android 7.0 ~ Android 17（API 24 ~ 37）与澎湃 OS 深度优化的 Bing 每日高清壁纸工具。
 
-- **Application ID**：`com.aistudio.bingwallpaper.app`（永久固定；Debug 版自动隔离为 `.debug`）
-- **当前版本**：`4.0.100`（`versionCode = 400100`）
+- **Application ID**：`com.aistudio.huanyuxingtu.app`（永久固定；Debug 版自动隔离为 `.debug`）
+- **当前版本**：`5.0.5`（`versionCode = 500005`）
 - **核心原则**：零付费墙、零广告、零常驻前台服务、零私有反射接口、全功能免费开放
 
 ## 核心能力
@@ -16,10 +16,5 @@
    - `WorkManager` 每日周期调度 + 同日幂等去重 + `SystemEventReceiver`（开机/升级/时间/时区/Android 17 时区偏移校准补跑，绝不启前台服务）。
    - Android 原生桌面小部件（严格满足 Android 17 `mMaxWidgetBitmapMemory` 内存上限并带零位图兜底，同时合法豁免受限待机分组）、控制中心快捷开关（`TileService` 主动模式）、应用静态/固定快捷方式与无闪烁 `QuickApplyActivity`。
    - 内置「后台运行与系统诊断」面板，调用 `isBackgroundRestricted`、`WorkInfo.stopReason`、`ApplicationExitInfo`、Android 16/17 `JobScheduler` Pending Reason 统计，问题一目了然。
-3. **高完整度 APK / Split APK（`.apks`）提取器**
-   - 适配澎湃 OS / TAF `com.android.permission.GET_INSTALLED_APPS` 运行时权限检测与授权引导。
-   - Android 10+ 经 `MediaStore.Downloads`（`IS_PENDING` 原子提交）导出至 `Download/寰宇星图/APK/`，无需存储权限；支持 SAF 自定义导出目录与 Android 7~9 兼容。
-   - Split APK 采用 `ZipEntry.STORED` 零二次压缩极速归档并附带含逐分包 SHA-256 的 `info.json`，支持串行批量提取进度/取消回滚、完整 `.apks` 分享（显式 `ClipData` + `FLAG_GRANT_READ_URI_PERMISSION`）与签名指纹查看。
-
 ## 项目结构
 
