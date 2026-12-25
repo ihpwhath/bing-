@@ -98,7 +98,7 @@ class WallpaperWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
-        const val ACTION_WIDGET_REFRESH = "com.aistudio.bingwallpaper.action.WIDGET_REFRESH"
+        const val ACTION_WIDGET_REFRESH = "com.aistudio.huanyuxingtu.action.WIDGET_REFRESH"
         private const val MAX_WIDGET_THUMB_WIDTH = 480
         private const val MAX_WIDGET_THUMB_HEIGHT = 320
         private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
