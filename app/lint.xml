@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- Modifier 参数顺序为风格问题，不阻断 Release 构建 -->
+    <issue id="ModifierParameter" severity="warning" />
+</lint>
