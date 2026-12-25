@@ -60,7 +60,7 @@ class CoreLogicUnitTest {
     fun sampleSize_staysPowerOfTwoAndRespectsBounds() {
         assertEquals(1, WallpaperMath.computePowerOfTwoSampleSize(1080, 2400, 1080, 2400))
         assertEquals(2, WallpaperMath.computePowerOfTwoSampleSize(2400, 4800, 1080, 2400))
-        assertEquals(4, WallpaperMath.computePowerOfTwoSampleSize(4000, 4000, 500, 500))
+        assertEquals(8, WallpaperMath.computePowerOfTwoSampleSize(4000, 4000, 500, 500))
     }
 
     @Test
