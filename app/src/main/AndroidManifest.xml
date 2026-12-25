@@ -67,7 +67,7 @@
             android:taskAffinity=""
             android:theme="@style/Theme.Huanyu.Translucent">
             <intent-filter>
-                <action android:name="com.aistudio.bingwallpaper.action.QUICK_APPLY" />
+                <action android:name="com.aistudio.huanyuxingtu.action.QUICK_APPLY" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
@@ -110,7 +110,7 @@
             android:label="@string/widget_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="com.aistudio.bingwallpaper.action.WIDGET_REFRESH" />
+                <action android:name="com.aistudio.huanyuxingtu.action.WIDGET_REFRESH" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
