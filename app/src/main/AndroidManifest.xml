@@ -6,14 +6,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <uses-permission
-        android:name="android.permission.QUERY_ALL_PACKAGES"
-        tools:ignore="QueryAllPackagesPermission" />
-    <!-- 澎湃 OS / MIUI / TAF 标准应用列表运行时权限 -->
-    <uses-permission android:name="com.android.permission.GET_INSTALLED_APPS" />
-    <!-- Android 16/17 高级保护模式状态查询（普通权限，用于提示侧载安装受限） -->
+    <!-- Android 16/17 高级保护模式状态查询（普通权限，用于后台健康诊断提示） -->
     <uses-permission android:name="android.permission.QUERY_ADVANCED_PROTECTION_MODE" />
-    <!-- 仅用于 Android 7.0 ~ 9.0 (API 24 ~ 28) 兼容导出，Android 10+ 走 MediaStore 免权限 -->
+    <!-- 仅用于 Android 7.0 ~ 9.0 (API 24 ~ 28) 保存壁纸到相册，Android 10+ 走 MediaStore 免权限 -->
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
@@ -71,24 +66,6 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
-
-        <!-- 受控 FileProvider：用于 Split APKS 分享 -->
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
-        </provider>
-
-        <!-- 零拷贝只读单 APK 分享 Provider：直接返回原安装文件只读 FD，零临时拷贝与零磁盘写入 -->
-        <provider
-            android:name=".data.ApkStreamProvider"
-            android:authorities="${applicationId}.apkprovider"
-            android:exported="false"
-            android:grantUriPermissions="true" />
 
         <!-- 开机/升级/时间/时区/Android 17 时区偏移校准广播接收器（绝不启前台服务，异步轻量入队 WorkManager） -->
         <receiver

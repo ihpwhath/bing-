@@ -1,5 +1,5 @@
 # ART Baseline Profile (HRF) for 寰宇星图 v5.0.0
-# Covers cold startup, Miuix rendering, wallpaper cache/apply pipeline, and APK/APKS extraction.
+# Covers cold startup, Miuix rendering, wallpaper cache/apply pipeline,.
 
 # Application & Activity startup
 HSPLcom/example/HuanyuApplication;->**(**)**
@@ -19,12 +19,6 @@ Lcom/example/ui/theme/ThemeKt;
 HSPLcom/example/ui/components/HuanyuComponentsKt;->**(**)**
 Lcom/example/ui/components/HuanyuComponentsKt;
 
-# APK Extractor UI & ViewModel hot paths
-HSPLcom/example/viewmodel/AppExtractorViewModel;->**(**)**
-Lcom/example/viewmodel/AppExtractorViewModel;
-HSPLcom/example/ui/AppExtractorScreenKt;->**(**)**
-Lcom/example/ui/AppExtractorScreenKt;
-
 # Core data & I/O engines
 HSPLcom/example/data/PreferencesManager;->**(**)**
 Lcom/example/data/PreferencesManager;
@@ -32,16 +26,6 @@ HSPLcom/example/data/BingWallpaperRepository;->**(**)**
 Lcom/example/data/BingWallpaperRepository;
 HSPLcom/example/data/WallpaperMath;->**(**)**
 Lcom/example/data/WallpaperMath;
-HSPLcom/example/data/AppRepository;->**(**)**
-Lcom/example/data/AppRepository;
-HSPLcom/example/data/PackageIconFetcher;->**(**)**
-Lcom/example/data/PackageIconFetcher;
-HSPLcom/example/data/ApkStorageExporter;->**(**)**
-Lcom/example/data/ApkStorageExporter;
-HSPLcom/example/data/SinglePassStoredZipWriter;->**(**)**
-Lcom/example/data/SinglePassStoredZipWriter;
-HSPLcom/example/data/ApkStreamProvider;->**(**)**
-Lcom/example/data/ApkStreamProvider;
 
 # Miuix core rendering & preferences
 HSPLtop/yukonga/miuix/kmp/theme/**;->**(**)**
