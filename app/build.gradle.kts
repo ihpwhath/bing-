@@ -13,7 +13,7 @@ android {
   }
 
   defaultConfig {
-    applicationId = "com.aistudio.bingwallpaper.app"
+    applicationId = "com.aistudio.huanyuxingtu.app"
     minSdk = 24
     targetSdk = 37
     versionCode = 500000
