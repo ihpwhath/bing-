@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.huanyuxingtu.app"
     minSdk = 24
     targetSdk = 37
-    versionCode = 500000
-    versionName = "5.0.0"
+    versionCode = 500005
+    versionName = "5.0.5"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     vectorDrawables.useSupportLibrary = true
@@ -99,7 +99,6 @@ dependencies {
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
   implementation(libs.androidx.work.runtime.ktx)
-  implementation(libs.androidx.documentfile)
   implementation(libs.androidx.profileinstaller)
   implementation(libs.miuix.ui)
   implementation(libs.miuix.preference)

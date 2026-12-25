@@ -15,9 +15,6 @@
 -keep class com.example.worker.DailyWallpaperWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
--keep class com.example.data.ApkStreamProvider {
-    public <init>();
-}
 
 # Keep source file and line numbers for readable stack traces
 -keepattributes SourceFile,LineNumberTable
