@@ -12,6 +12,7 @@ import android.os.FileUtils
 import android.os.OperationCanceledException
 import android.os.StatFs
 import android.provider.MediaStore
+import androidx.annotation.RequiresApi
 import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
 import com.example.diagnostics.PerfTracer
@@ -230,6 +231,7 @@ object ApkStorageExporter {
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES.Q)
     private suspend fun exportToMediaStoreDownloads(
         context: Context,
         app: AppInfo,
