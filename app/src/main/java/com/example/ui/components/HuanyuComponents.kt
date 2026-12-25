@@ -1,10 +1,8 @@
 package com.example.ui.components
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -12,25 +10,19 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,25 +30,12 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
-import com.example.R
-import com.example.data.PackageIconRequest
 import com.example.ui.theme.StarfieldDotDark
 import com.example.ui.theme.StarfieldDotLight
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -217,199 +196,7 @@ fun FloatingBottomBar(
 }
 
 /**
- * 4. 自绘组件：多选圆圈（SelectionCircle）
- * HyperOS 风格圆形选中指示器，支持平滑色值过渡与自绘对勾路径。
- */
-@Composable
-fun SelectionCircle(
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    size: Dp = 24.dp,
-) {
-    val primary = MiuixTheme.colorScheme.primary
-    val onPrimary = MiuixTheme.colorScheme.onPrimary
-    val outline = MiuixTheme.colorScheme.outline
-
-    val fillColor by animateColorAsState(
-        targetValue = if (selected) primary else Color.Transparent,
-        animationSpec = tween(160),
-        label = "selection_circle_fill",
-    )
-    val strokeColor by animateColorAsState(
-        targetValue = if (selected) primary else outline,
-        animationSpec = tween(160),
-        label = "selection_circle_stroke",
-    )
-
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val radius = (this.size.minDimension / 2f) - 1.5.dp.toPx()
-            drawCircle(color = fillColor, radius = radius)
-            drawCircle(
-                color = strokeColor,
-                radius = radius,
-                style = Stroke(width = 1.6.dp.toPx()),
-            )
-            if (selected) {
-                val w = this.size.width
-                val h = this.size.height
-                val pStart = Offset(w * 0.28f, h * 0.52f)
-                val pMid = Offset(w * 0.44f, h * 0.68f)
-                val pEnd = Offset(w * 0.74f, h * 0.34f)
-                val stroke = 2.1.dp.toPx()
-                drawLine(onPrimary, pStart, pMid, strokeWidth = stroke, cap = StrokeCap.Round)
-                drawLine(onPrimary, pMid, pEnd, strokeWidth = stroke, cap = StrokeCap.Round)
-            }
-        }
-    }
-}
-
-/**
- * 5. 自绘组件：应用图标加载（AppIconImage）
- * 统一接入 Coil PackageIconFetcher（支持快滑自动取消、DPI 匹配与退后台内存释放）。
- */
-@Composable
-fun AppIconImage(
-    packageName: String,
-    lastUpdateTime: Long,
-    contentDescription: String,
-    modifier: Modifier = Modifier,
-    size: Dp = 46.dp,
-    cornerRadius: Dp = 12.dp,
-) {
-    val context = LocalContext.current
-    val request = remember(packageName, lastUpdateTime) {
-        ImageRequest.Builder(context)
-            .data(PackageIconRequest(packageName = packageName, lastUpdateTime = lastUpdateTime))
-            .crossfade(true)
-            .build()
-    }
-
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(RoundedCornerShape(cornerRadius))
-            .background(MiuixTheme.colorScheme.secondaryContainer),
-        contentAlignment = Alignment.Center,
-    ) {
-        AsyncImage(
-            model = request,
-            contentDescription = contentDescription,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop,
-        )
-    }
-}
-
-/**
- * 紧凑型 HyperOS 搜索胶囊（读取 Miuix 语义配色，规避大号浮动 Label 占位过高的体验问题）。
- */
-@Composable
-fun MiuixSearchField(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    placeholder: String,
-    modifier: Modifier = Modifier,
-) {
-    val shape = RoundedCornerShape(22.dp)
-    val textColor = MiuixTheme.colorScheme.onSurface
-    val hintColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val containerColor = MiuixTheme.colorScheme.surfaceContainer
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(44.dp)
-            .clip(shape)
-            .background(containerColor)
-            .border(BorderStroke(0.5.dp, MiuixTheme.colorScheme.dividerLine), shape)
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_search),
-            contentDescription = "搜索",
-            tint = hintColor,
-            modifier = Modifier.size(18.dp),
-        )
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 10.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            if (query.isEmpty()) {
-                Text(
-                    text = placeholder,
-                    style = MiuixTheme.textStyles.body2,
-                    color = hintColor,
-                    maxLines = 1,
-                )
-            }
-            BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                singleLine = true,
-                textStyle = MiuixTheme.textStyles.body2.copy(color = textColor),
-                cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        if (query.isNotEmpty()) {
-            IconButton(
-                onClick = { onQueryChange("") },
-                modifier = Modifier.size(28.dp),
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_close),
-                    contentDescription = "清空",
-                    tint = hintColor,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
-    }
-}
-
-/**
- * 确定进度条（Miuix 语义配色 + 平滑动画）。
- */
-@Composable
-fun MiuixProgressBar(
-    progress: Float,
-    modifier: Modifier = Modifier,
-) {
-    val animatedFraction by animateFloatAsState(
-        targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = tween(220),
-        label = "progress_bar_fraction",
-    )
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(6.dp)
-            .clip(CircleShape)
-            .background(MiuixTheme.colorScheme.secondaryContainer),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(animatedFraction)
-                .fillMaxHeight()
-                .clip(CircleShape)
-                .background(MiuixTheme.colorScheme.primary),
-        )
-    }
-}
-
-/**
- * 语义微型角标（用于 APK / APKS 分包数量与状态提示）。
+ * 语义微型角标（用于状态提示）。
  */
 @Composable
 fun StatusBadge(
