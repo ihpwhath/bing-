@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    
+    <!-- Minimalist Cyclone / Whirlwind Vector -->
+    <!-- Outer Arc Swirl -->
+    <path
+        android:pathData="M 32,42 C 40,28 68,28 76,42 C 84,56 68,78 44,78 C 30,78 28,64 40,58 C 52,52 70,62 66,70"
+        android:strokeWidth="6"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="28"
+                android:startY="28"
+                android:endX="80"
+                android:endY="80"
+                android:type="linear">
+                <item android:color="#FF0284C7" android:offset="0.0" />
+                <item android:color="#FF3B82F6" android:offset="0.5" />
+                <item android:color="#FF6366F1" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Center Swirl Eye Accent -->
+    <path
+        android:pathData="M 54,54 m -5,0 a 5,5 0 1,0 10,0 a 5,5 0 1,0 -10,0"
+        android:fillColor="#FF0284C7" />
+
+</vector>
+
