@@ -470,7 +470,7 @@ class WallpaperViewModel(application: Application) : AndroidViewModel(applicatio
             return
         }
         val intent = Intent(activityContext, QuickApplyActivity::class.java).apply {
-            action = "com.aistudio.bingwallpaper.action.QUICK_APPLY"
+            action = "com.aistudio.huanyuxingtu.action.QUICK_APPLY"
             putExtra(QuickApplyActivity.EXTRA_TRIGGER_SOURCE, "pinned_shortcut")
         }
         val shortcut = ShortcutInfoCompat.Builder(activityContext, "pinned_quick_apply_v5")
