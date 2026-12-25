@@ -8,10 +8,7 @@ import coil.Coil
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.memory.MemoryCache
-import com.example.data.ApkStorageExporter
 import com.example.data.HttpClientProvider
-import com.example.data.PackageIconFetcher
-import com.example.data.PackageIconKeyer
 import com.example.data.PreferencesManager
 import com.example.diagnostics.PerfTracer
 import com.example.worker.WallpaperScheduler
@@ -23,7 +20,7 @@ import kotlinx.coroutines.launch
 /**
  * Zero-main-thread-I/O Application (ROI #3 / #8 / E4 / E10):
  * - Implements WorkManager Configuration.Provider for on-demand initialization.
- * - Unifies wallpaper & installed-app icon caching inside one Coil ImageLoader.
+ * - Provides one Coil ImageLoader for wallpaper image caching.
  * - Releases decoded bitmap caches immediately on TRIM_MEMORY_UI_HIDDEN / onLowMemory to keep
  *   background RSS minimal under Android 17 MemoryLimiter and HyperOS Powerkeeper.
  */
@@ -52,7 +49,6 @@ class HuanyuApplication : Application(), ImageLoaderFactory, Configuration.Provi
                     wifiOnly = prefs.dailyUpdateWifiOnly,
                 )
             }
-            ApkStorageExporter.cleanupExpiredSharedFiles(this@HuanyuApplication)
             PerfTracer.record("cold_start_bg_housekeeping", startMs)
         }
     }
@@ -60,10 +56,6 @@ class HuanyuApplication : Application(), ImageLoaderFactory, Configuration.Provi
     override fun newImageLoader(): ImageLoader {
         return ImageLoader.Builder(this)
             .okHttpClient { HttpClientProvider.client }
-            .components {
-                add(PackageIconKeyer())
-                add(PackageIconFetcher.Factory(this@HuanyuApplication))
-            }
             .memoryCache {
                 MemoryCache.Builder(this)
                     .maxSizePercent(0.15)
