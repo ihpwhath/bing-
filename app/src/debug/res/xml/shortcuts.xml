@@ -7,9 +7,9 @@
         android:shortcutLongLabel="@string/shortcut_quick_apply_long"
         android:shortcutShortLabel="@string/shortcut_quick_apply_short">
         <intent
-            android:action="com.aistudio.bingwallpaper.action.QUICK_APPLY"
+            android:action="com.aistudio.huanyuxingtu.action.QUICK_APPLY"
             android:targetClass="com.example.QuickApplyActivity"
-            android:targetPackage="com.aistudio.bingwallpaper.app.debug" />
+            android:targetPackage="com.aistudio.huanyuxingtu.app.debug" />
     </shortcut>
 
     <shortcut
@@ -21,7 +21,7 @@
         <intent
             android:action="android.intent.action.VIEW"
             android:targetClass="com.example.MainActivity"
-            android:targetPackage="com.aistudio.bingwallpaper.app.debug">
+            android:targetPackage="com.aistudio.huanyuxingtu.app.debug">
             <extra
                 android:name="start_route"
                 android:value="extractor" />
