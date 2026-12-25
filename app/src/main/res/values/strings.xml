@@ -8,6 +8,4 @@
     <string name="tile_label">更换壁纸</string>
     <string name="shortcut_quick_apply_short">一键换壁纸</string>
     <string name="shortcut_quick_apply_long">获取并设为今日 Bing 壁纸</string>
-    <string name="shortcut_extractor_short">APK 提取器</string>
-    <string name="shortcut_extractor_long">提取已安装应用的 APK/APKS</string>
 </resources>
