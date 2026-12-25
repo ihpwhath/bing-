@@ -114,7 +114,6 @@ import java.util.Locale
 
 @Composable
 fun WallpaperScreen(
-    onNavigateToExtractor: () -> Unit,
     viewModel: WallpaperViewModel = viewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -179,14 +178,6 @@ fun WallpaperScreen(
                             modifier = Modifier
                                 .size(22.dp)
                                 .rotate(refreshRotation),
-                        )
-                    }
-                    IconButton(onClick = onNavigateToExtractor) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_package),
-                            contentDescription = "APK 提取器",
-                            tint = MiuixTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(22.dp),
                         )
                     }
                     Spacer(modifier = Modifier.width(6.dp))
@@ -316,7 +307,6 @@ fun WallpaperScreen(
                                 onPinShortcut = { viewModel.requestPinQuickApplyShortcut(context) },
                                 onTestBackground = viewModel::triggerBackgroundTestNow,
                                 onRefreshHealth = viewModel::refreshFullHealthReport,
-                                onOpenExtractor = onNavigateToExtractor,
                             )
                             Spacer(modifier = Modifier.height(24.dp))
                         }
@@ -357,7 +347,6 @@ fun WallpaperScreen(
                             onPinShortcut = { viewModel.requestPinQuickApplyShortcut(context) },
                             onTestBackground = viewModel::triggerBackgroundTestNow,
                             onRefreshHealth = viewModel::refreshFullHealthReport,
-                            onOpenExtractor = onNavigateToExtractor,
                         )
 
                         Spacer(modifier = Modifier.height(28.dp))
@@ -634,7 +623,6 @@ private fun SettingsAndHealthSection(
     onPinShortcut: () -> Unit,
     onTestBackground: () -> Unit,
     onRefreshHealth: () -> Unit,
-    onOpenExtractor: () -> Unit,
 ) {
     val context = LocalContext.current
     val intervalItems = remember { listOf("每 12 小时检查", "每 24 小时检查") }
@@ -732,12 +720,6 @@ private fun SettingsAndHealthSection(
                 title = "创建桌面「一键换壁纸」快捷方式",
                 summary = "无闪烁快速更换今日壁纸",
                 onClick = onPinShortcut,
-            )
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-            ArrowPreference(
-                title = "APK / APKS 提取器",
-                summary = "零拷贝单包分享 · 单遍高速 Split 打包 · 签名校验",
-                onClick = onOpenExtractor,
             )
         }
 
