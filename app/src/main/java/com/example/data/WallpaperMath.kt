@@ -10,14 +10,12 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Pure Kotlin image-crop, scheduling-window, and archive-limit math kept independent
+ * Pure Kotlin image-crop and scheduling-window math kept independent
  * of Android framework classes so JVM unit tests verify exact behavior.
  */
 object WallpaperMath {
 
     private const val BING_CHINA_TZ_ID = "Asia/Shanghai"
-    private const val MAX_ZIP32_BYTES = 0xFFFF_F000L
-    private const val MAX_ZIP32_ENTRIES = 65_000
 
     data class CropRect(
         val left: Int,
@@ -127,9 +125,4 @@ object WallpaperMath {
         return (cal.timeInMillis - nowMillis).coerceAtLeast(60_000L)
     }
 
-    fun isWithinSafeZip32Limit(totalPayloadBytes: Long, entryCount: Int): Boolean {
-        if (entryCount <= 0 || entryCount > MAX_ZIP32_ENTRIES) return false
-        val estimatedOverhead = entryCount.toLong() * 256L + 64L * 1024L
-        return totalPayloadBytes >= 0L && (totalPayloadBytes + estimatedOverhead) < MAX_ZIP32_BYTES
-    }
 }
