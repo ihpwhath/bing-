@@ -100,7 +100,7 @@ object AppRepository {
         }.getOrNull() ?: return InstalledAppsPermissionState.NOT_REQUIRED
 
         val isDynamicRomPermission = permInfo.packageName == MIUI_SECURITY_PACKAGE ||
-            (permInfo.protection == PermissionInfo.PROTECTION_DANGEROUS)
+            ((permInfo.protectionLevel and 0x0000000f /* PROTECTION_MASK_BASE */) == PermissionInfo.PROTECTION_DANGEROUS)
         if (!isDynamicRomPermission) {
             return InstalledAppsPermissionState.NOT_REQUIRED
         }
