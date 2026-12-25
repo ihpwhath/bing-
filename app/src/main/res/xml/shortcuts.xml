@@ -12,19 +12,4 @@
             android:targetPackage="com.aistudio.huanyuxingtu.app" />
     </shortcut>
 
-    <shortcut
-        android:enabled="true"
-        android:icon="@drawable/ic_package"
-        android:shortcutId="open_apk_extractor"
-        android:shortcutLongLabel="@string/shortcut_extractor_long"
-        android:shortcutShortLabel="@string/shortcut_extractor_short">
-        <intent
-            android:action="android.intent.action.VIEW"
-            android:targetClass="com.example.MainActivity"
-            android:targetPackage="com.aistudio.huanyuxingtu.app">
-            <extra
-                android:name="start_route"
-                android:value="extractor" />
-        </intent>
-    </shortcut>
 </shortcuts>
