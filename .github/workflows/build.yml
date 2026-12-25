@@ -222,7 +222,7 @@ jobs:
 
           {
             echo "### Release Signing Verification Passed"
-            echo "- **App**: 寰宇星图 (\`com.aistudio.bingwallpaper.app\`)"
+            echo "- **App**: 寰宇星图 (\`com.aistudio.huanyuxingtu.app\`)"
             echo "- **Version**: \`${{ steps.version.outputs.name }}\` (\`${{ steps.version.outputs.code }}\`)"
             echo "- **Signer Certificate SHA-256**: \`${ACTUAL_SHA256}\`"
             echo "- **APK File SHA-256**: \`${APK_FILE_SHA256}\`"
@@ -253,7 +253,7 @@ jobs:
           body: |
             ## 寰宇星图 v${{ steps.version.outputs.name }} (versionCode: ${{ steps.version.outputs.code }})
 
-            - **Application ID**: `com.aistudio.bingwallpaper.app`
+            - **Application ID**: `com.aistudio.huanyuxingtu.app`
             - **Signer Certificate SHA-256**: `${{ steps.verify_sig.outputs.cert_sha256 }}`
             - **APK File SHA-256**: `${{ steps.verify_sig.outputs.apk_sha256 }}`
 
