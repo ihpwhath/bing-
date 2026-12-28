@@ -7,11 +7,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -49,8 +54,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,10 +69,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -111,6 +121,9 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 @Composable
 fun WallpaperScreen(
@@ -123,6 +136,7 @@ fun WallpaperScreen(
     val isRefreshing by viewModel.isRefreshing.collectAsState()
 
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     var showFullscreenPreview by remember { mutableStateOf(false) }
 
     val legacyGalleryPermLauncher = rememberLauncherForActivityResult(
@@ -168,7 +182,10 @@ fun WallpaperScreen(
                 title = "寰宇星图",
                 actions = {
                     IconButton(
-                        onClick = { viewModel.loadArchive(forceRefreshImage = true) },
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.loadArchive(forceRefreshImage = true)
+                        },
                         enabled = !isRefreshing,
                     ) {
                         Icon(
@@ -189,7 +206,10 @@ fun WallpaperScreen(
             if (state != null) {
                 FloatingBottomBar {
                     Button(
-                        onClick = requestSaveToGallery,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            requestSaveToGallery()
+                        },
                         enabled = state.imageFile != null && !state.isSavingToGallery && !state.isDownloadingSelected,
                         colors = ButtonDefaults.buttonColors(),
                         modifier = Modifier.height(48.dp),
@@ -210,7 +230,10 @@ fun WallpaperScreen(
                     }
 
                     Button(
-                        onClick = { viewModel.applyWallpaperNow() },
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            viewModel.applyWallpaperNow()
+                        },
                         enabled = state.imageFile != null && !state.isSettingWallpaper && !state.isDownloadingSelected,
                         colors = ButtonDefaults.buttonColorsPrimary(),
                         modifier = Modifier
@@ -380,6 +403,7 @@ private fun WallpaperPreviewSection(
 ) {
     val previewAspect = if (isExpandedWidth) 16f / 10f else 9f / 14.5f
     val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
+    val haptic = LocalHapticFeedback.current
 
     AnimatedContent(
         targetState = uiState,
@@ -455,7 +479,10 @@ private fun WallpaperPreviewSection(
                             .aspectRatio(previewAspect)
                             .clip(RoundedCornerShape(22.dp))
                             .background(MiuixTheme.colorScheme.surfaceContainer)
-                            .clickable(enabled = state.imageFile != null) { onOpenFullscreen() },
+                            .clickable(enabled = state.imageFile != null) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onOpenFullscreen()
+                            },
                     ) {
                         if (state.imageFile != null) {
                             AsyncImage(
@@ -553,38 +580,65 @@ private fun WallpaperPreviewSection(
                             itemsIndexed(state.archive, key = { _, item -> item.stableId }) { index, item ->
                                 val selected = index == state.selectedIndex
                                 val cardShape = RoundedCornerShape(14.dp)
+                                val cardBackground by animateColorAsState(
+                                    targetValue = if (selected) {
+                                        MiuixTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MiuixTheme.colorScheme.surfaceContainer
+                                    },
+                                    animationSpec = tween(220),
+                                    label = "gallery_card_background",
+                                )
+                                val cardBorderColor by animateColorAsState(
+                                    targetValue = if (selected) {
+                                        MiuixTheme.colorScheme.primary
+                                    } else {
+                                        Color.Transparent
+                                    },
+                                    animationSpec = tween(220),
+                                    label = "gallery_card_border",
+                                )
+                                val dateColor by animateColorAsState(
+                                    targetValue = if (selected) {
+                                        MiuixTheme.colorScheme.primary
+                                    } else {
+                                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    },
+                                    animationSpec = tween(220),
+                                    label = "gallery_date_color",
+                                )
+                                val cardScale by animateFloatAsState(
+                                    targetValue = if (selected) 1.03f else 1f,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessMediumLow,
+                                    ),
+                                    label = "gallery_card_scale",
+                                )
                                 Column(
                                     modifier = Modifier
                                         .width(128.dp)
+                                        .graphicsLayer(scaleX = cardScale, scaleY = cardScale)
                                         .clip(cardShape)
-                                        .background(
-                                            if (selected) {
-                                                MiuixTheme.colorScheme.primaryContainer
-                                            } else {
-                                                MiuixTheme.colorScheme.surfaceContainer
-                                            }
+                                        .background(cardBackground)
+                                        .border(
+                                            BorderStroke(1.25.dp, cardBorderColor),
+                                            cardShape,
                                         )
-                                        .then(
-                                            if (selected) {
-                                                Modifier.border(
-                                                    BorderStroke(1.25.dp, MiuixTheme.colorScheme.primary),
-                                                    cardShape,
+                                        .clickable {
+                                            if (!selected) {
+                                                haptic.performHapticFeedback(
+                                                    HapticFeedbackType.TextHandleMove,
                                                 )
-                                            } else {
-                                                Modifier
                                             }
-                                        )
-                                        .clickable { onSelectArchiveIndex(index) }
+                                            onSelectArchiveIndex(index)
+                                        }
                                         .padding(horizontal = 12.dp, vertical = 10.dp),
                                 ) {
                                     Text(
                                         text = if (index == 0) "今日" else formatCompactDate(item.endDate),
                                         style = MiuixTheme.textStyles.footnote2,
-                                        color = if (selected) {
-                                            MiuixTheme.colorScheme.primary
-                                        } else {
-                                            MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                        },
+                                        color = dateColor,
                                         fontWeight = FontWeight.Bold,
                                     )
                                     Spacer(modifier = Modifier.height(3.dp))
@@ -996,38 +1050,224 @@ private fun FullscreenWallpaperDialog(
         var offset by remember { mutableStateOf(Offset.Zero) }
         var showOverlay by remember { mutableStateOf(true) }
         var boxSize by remember { mutableStateOf(IntSize.Zero) }
+        // Pull-down-to-dismiss drag distance (px), only used at scale ~1.
+        var dismissY by remember { mutableFloatStateOf(0f) }
+        var dismissThresholdHit by remember { mutableStateOf(false) }
+        var gestureActive by remember { mutableStateOf(false) }
+        var panVelocity by remember { mutableStateOf(Offset.Zero) }
+        var lastPanTimeMs by remember { mutableLongStateOf(0L) }
+        var animationJob by remember { mutableStateOf<Job?>(null) }
+        val scope = rememberCoroutineScope()
+        val haptic = LocalHapticFeedback.current
+        val currentOnDismiss by rememberUpdatedState(onDismiss)
+
+        fun maxOffset(forScale: Float): Offset {
+            val extra = (forScale - 1f).coerceAtLeast(0f)
+            return Offset(
+                x = boxSize.width * extra / 2f,
+                y = boxSize.height * extra / 2f,
+            )
+        }
+
+        fun clampOffset(value: Offset, forScale: Float): Offset {
+            val max = maxOffset(forScale)
+            return Offset(
+                x = value.x.coerceIn(-max.x, max.x),
+                y = value.y.coerceIn(-max.y, max.y),
+            )
+        }
+
+        // Rubber-band resistance past the bounds; springs back on release.
+        fun resist(value: Float, max: Float): Float = when {
+            value > max -> max + (value - max) * 0.35f
+            value < -max -> -max + (value + max) * 0.35f
+            else -> value
+        }
+
+        fun resistOffset(value: Offset, forScale: Float): Offset {
+            val max = maxOffset(forScale)
+            return Offset(x = resist(value.x, max.x), y = resist(value.y, max.y))
+        }
+
+        fun cancelAnimation() {
+            animationJob?.cancel()
+            animationJob = null
+        }
+
+        fun animateTransform(
+            targetScale: Float,
+            targetOffset: Offset,
+            targetDismissY: Float = 0f,
+        ) {
+            cancelAnimation()
+            val spec = spring<Float>(
+                dampingRatio = 0.82f,
+                stiffness = Spring.StiffnessMediumLow,
+            )
+            animationJob = scope.launch {
+                launch {
+                    animate(scale, targetScale, animationSpec = spec) { value, _ ->
+                        scale = value
+                    }
+                }
+                launch {
+                    animate(offset.x, targetOffset.x, animationSpec = spec) { value, _ ->
+                        offset = Offset(value, offset.y)
+                    }
+                }
+                launch {
+                    animate(offset.y, targetOffset.y, animationSpec = spec) { value, _ ->
+                        offset = Offset(offset.x, value)
+                    }
+                }
+                launch {
+                    animate(dismissY, targetDismissY, animationSpec = spec) { value, _ ->
+                        dismissY = value
+                    }
+                }
+            }
+        }
+
+        fun handleGestureEnd() {
+            if (!gestureActive) return
+            gestureActive = false
+            if (dismissY > 240f) {
+                dismissThresholdHit = false
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                currentOnDismiss()
+                return
+            }
+            val settledScale = scale.coerceIn(1f, 3.5f)
+            val settledOffset = clampOffset(offset, settledScale)
+            when {
+                // Pinched past the limits or dragged past the edge: spring back.
+                settledScale != scale || settledOffset != offset || dismissY > 0f -> {
+                    animateTransform(settledScale, settledOffset)
+                }
+                // Fling: project the release velocity and settle with a spring.
+                scale > 1.02f && panVelocity.getDistance() > 120f -> {
+                    val projected = clampOffset(offset + panVelocity * 0.16f, scale)
+                    if (projected != offset) {
+                        animateTransform(scale, projected)
+                    }
+                }
+            }
+            panVelocity = Offset.Zero
+        }
+
+        val dismissProgress = (dismissY / 700f).coerceIn(0f, 1f)
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black)
+                .background(Color.Black.copy(alpha = 1f - dismissProgress * 0.65f))
                 .onSizeChanged { boxSize = it }
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onTap = { showOverlay = !showOverlay },
-                        onDoubleTap = {
+                        onDoubleTap = { tapOffset ->
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             if (scale > 1.1f) {
-                                scale = 1f
-                                offset = Offset.Zero
+                                animateTransform(1f, Offset.Zero)
                             } else {
-                                scale = 2.2f
+                                val targetScale = 2.2f
+                                val center = Offset(
+                                    boxSize.width / 2f,
+                                    boxSize.height / 2f,
+                                )
+                                val focal = tapOffset - center
+                                val contentPoint = (focal - offset) / scale
+                                val targetOffset = clampOffset(
+                                    focal - contentPoint * targetScale,
+                                    targetScale,
+                                )
+                                animateTransform(targetScale, targetOffset)
                             }
                         },
                     )
                 }
                 .pointerInput(Unit) {
-                    detectTransformGestures { _, pan, zoom, _ ->
-                        val nextScale = (scale * zoom).coerceIn(1f, 3.5f)
-                        scale = nextScale
-                        if (nextScale > 1f) {
-                            val maxX = boxSize.width * (nextScale - 1f) / 2f
-                            val maxY = boxSize.height * (nextScale - 1f) / 2f
-                            offset = Offset(
-                                x = (offset.x + pan.x).coerceIn(-maxX, maxX),
-                                y = (offset.y + pan.y).coerceIn(-maxY, maxY),
-                            )
+                    detectTransformGestures { centroid, pan, zoom, _ ->
+                        val isPinching = abs(zoom - 1f) > 0.001f
+                        if (abs(pan.x) + abs(pan.y) > 0.5f || isPinching) {
+                            if (!gestureActive) {
+                                gestureActive = true
+                                cancelAnimation()
+                            }
+                        }
+
+                        // Track pan velocity for the release fling.
+                        val nowMs = System.nanoTime() / 1_000_000L
+                        if (!isPinching && scale > 1.02f) {
+                            val dtMs = nowMs - lastPanTimeMs
+                            if (dtMs in 1L..100L) {
+                                val instant = pan * (1000f / dtMs.toFloat())
+                                var smoothed = panVelocity * 0.65f + instant * 0.35f
+                                val speed = smoothed.getDistance()
+                                if (speed > 4500f) {
+                                    smoothed *= 4500f / speed
+                                }
+                                panVelocity = smoothed
+                            }
+                        } else if (isPinching) {
+                            panVelocity = Offset.Zero
+                        }
+                        lastPanTimeMs = nowMs
+
+                        if (!isPinching && scale <= 1.02f &&
+                            (dismissY > 0f || (pan.y > 0f && pan.y > abs(pan.x)))
+                        ) {
+                            // Pull down to dismiss, following the finger.
+                            dismissY = (dismissY + pan.y).coerceAtLeast(0f)
+                            if (dismissY > 240f && !dismissThresholdHit) {
+                                dismissThresholdHit = true
+                                haptic.performHapticFeedback(
+                                    HapticFeedbackType.TextHandleMove,
+                                )
+                            } else if (dismissY <= 240f) {
+                                dismissThresholdHit = false
+                            }
                         } else {
-                            offset = Offset.Zero
+                            if (isPinching) {
+                                dismissY = 0f
+                                dismissThresholdHit = false
+                            }
+                            val rawScale = scale * zoom
+                            val newScale = when {
+                                rawScale < 1f ->
+                                    (1f - (1f - rawScale) * 0.4f).coerceAtLeast(0.82f)
+                                rawScale > 3.5f ->
+                                    (3.5f + (rawScale - 3.5f) * 0.25f).coerceAtMost(3.9f)
+                                else -> rawScale
+                            }
+                            // Keep the content under the pinch centroid anchored
+                            // to the fingers instead of scaling around the center.
+                            val center = Offset(
+                                boxSize.width / 2f,
+                                boxSize.height / 2f,
+                            )
+                            val focal = centroid - center
+                            val contentPoint = (focal - offset) / scale
+                            val newOffset = focal + pan - contentPoint * newScale
+                            scale = newScale
+                            offset = resistOffset(newOffset, newScale)
+                        }
+                    }
+                }
+                .pointerInput(Unit) {
+                    // Observe finger release without consuming events, so the
+                    // transform can spring back / fling when the gesture ends.
+                    awaitPointerEventScope {
+                        var wasPressed = false
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val anyPressed = event.changes.any { it.pressed }
+                            if (anyPressed) {
+                                wasPressed = true
+                            } else if (wasPressed) {
+                                wasPressed = false
+                                handleGestureEnd()
+                            }
                         }
                     }
                 },
@@ -1043,18 +1283,24 @@ private fun FullscreenWallpaperDialog(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer(
-                        scaleX = scale,
-                        scaleY = scale,
+                        scaleX = scale * (1f - dismissProgress * 0.08f),
+                        scaleY = scale * (1f - dismissProgress * 0.08f),
                         translationX = offset.x,
-                        translationY = offset.y,
+                        translationY = offset.y + dismissY,
                     ),
                 contentScale = ContentScale.Fit,
             )
 
-            if (showOverlay) {
+            AnimatedVisibility(
+                visible = showOverlay,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .graphicsLayer(alpha = 1f - dismissProgress),
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(150)),
+            ) {
                 Row(
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
                         .fillMaxWidth()
                         .background(
                             Brush.verticalGradient(
@@ -1066,7 +1312,12 @@ private fun FullscreenWallpaperDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = onDismiss) {
+                    IconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onDismiss()
+                        }
+                    ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_close),
                             contentDescription = "关闭",
@@ -1088,8 +1339,8 @@ private fun FullscreenWallpaperDialog(
                     )
                     IconButton(
                         onClick = {
-                            scale = 1f
-                            offset = Offset.Zero
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            animateTransform(1f, Offset.Zero)
                         }
                     ) {
                         Icon(
@@ -1100,12 +1351,23 @@ private fun FullscreenWallpaperDialog(
                         )
                     }
                 }
+            }
 
+            AnimatedVisibility(
+                visible = showOverlay,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .graphicsLayer(alpha = 1f - dismissProgress),
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(150)),
+            ) {
                 Button(
-                    onClick = onApply,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onApply()
+                    },
                     colors = ButtonDefaults.buttonColorsPrimary(),
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
                         .padding(bottom = 24.dp),
                 ) {
