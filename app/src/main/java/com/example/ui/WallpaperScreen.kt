@@ -51,6 +51,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -59,12 +60,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,6 +82,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -111,7 +115,6 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
@@ -125,6 +128,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
@@ -199,102 +203,39 @@ fun WallpaperScreen(
         0f
     }
 
-    // 根布局用 Box 叠放：主页 Scaffold 在下，全屏预览覆盖层在上（同窗口）。
-    Box(modifier = Modifier.fillMaxSize()) {
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        topBar = {
-            SmallTopAppBar(
-                title = "寰宇星图",
-                actions = {
-                    IconButton(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.loadArchive(forceRefreshImage = true)
-                        },
-                        enabled = !isRefreshing,
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_refresh),
-                            contentDescription = "刷新壁纸",
-                            tint = MiuixTheme.colorScheme.onSurface,
-                            modifier = Modifier
-                                .size(22.dp)
-                                .rotate(refreshRotation),
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                },
-            )
-        },
-        bottomBar = {
-            val state = uiState as? WallpaperUiState.Success
-            if (state != null) {
-                FloatingBottomBar {
-                    Button(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            requestSaveToGallery()
-                        },
-                        enabled = state.imageFile != null && !state.isSavingToGallery && !state.isDownloadingSelected,
-                        colors = ButtonDefaults.buttonColors(),
-                        modifier = Modifier.height(48.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_save_gallery),
-                            contentDescription = "保存到相册",
-                            tint = MiuixTheme.colorScheme.onSecondaryVariant,
-                            modifier = Modifier.size(19.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (state.isSavingToGallery) "保存中…" else "存相册",
-                            style = MiuixTheme.textStyles.body2,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MiuixTheme.colorScheme.onSecondaryVariant,
-                        )
-                    }
-
-                    Button(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            viewModel.applyWallpaperNow()
-                        },
-                        enabled = state.imageFile != null && !state.isSettingWallpaper && !state.isDownloadingSelected,
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp),
-                    ) {
-                        if (state.isSettingWallpaper) {
-                            InfiniteProgressIndicator(modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "正在设置壁纸…",
-                                style = MiuixTheme.textStyles.body1,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MiuixTheme.colorScheme.onPrimary,
-                            )
-                        } else {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_wallpaper),
-                                contentDescription = null,
-                                tint = MiuixTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(19.dp),
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "设为壁纸",
-                                style = MiuixTheme.textStyles.body1,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MiuixTheme.colorScheme.onPrimary,
-                            )
-                        }
-                    }
-                }
+    // 顶栏/底栏滚动联动：三处滚动容器共用一个隐藏进度（0=全显，1=全隐）。
+    // 向下滚跟手隐藏、向上滚跟手显示，回到顶部必显；停手后吸附到最近一端。
+    val barsController = remember { BarsScrollController() }
+    val expandedPreviewScrollState = rememberScrollState()
+    val expandedSettingsScrollState = rememberScrollState()
+    val compactScrollState = rememberScrollState()
+    BarsScrollEffect(expandedPreviewScrollState, barsController)
+    BarsScrollEffect(expandedSettingsScrollState, barsController)
+    BarsScrollEffect(compactScrollState, barsController)
+    val anyBarScrollInProgress = expandedPreviewScrollState.isScrollInProgress ||
+        expandedSettingsScrollState.isScrollInProgress ||
+        compactScrollState.isScrollInProgress
+    LaunchedEffect(anyBarScrollInProgress) {
+        if (!anyBarScrollInProgress) {
+            delay(140)
+            val current = barsController.fraction
+            if (current > 0.01f && current < 0.99f) {
+                animate(
+                    initialValue = current,
+                    targetValue = if (current < 0.5f) 0f else 1f,
+                    animationSpec = tween(220, easing = FastOutSlowInEasing),
+                ) { value, _ -> barsController.fraction = value }
             }
-        },
-    ) { innerPadding ->
+        }
+    }
+    var topBarHeightPx by remember { mutableIntStateOf(0) }
+    var bottomBarHeightPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val barsFraction = barsController.fraction
+    val barsInteractive = barsFraction < 0.5f
+
+    // 根布局用 Box 叠放：主页内容与悬浮顶/底栏在下，全屏预览覆盖层在上（同窗口）。
+    Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -305,7 +246,14 @@ fun WallpaperScreen(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding),
+                    .padding(
+                        top = if (topBarHeightPx > 0) with(density) { topBarHeightPx.toDp() } else 56.dp,
+                        bottom = if (uiState is WallpaperUiState.Success && bottomBarHeightPx > 0) {
+                            with(density) { bottomBarHeightPx.toDp() }
+                        } else {
+                            0.dp
+                        },
+                    ),
             ) {
                 val isExpandedWidth = maxWidth >= 600.dp
 
@@ -320,7 +268,7 @@ fun WallpaperScreen(
                             modifier = Modifier
                                 .weight(1.05f)
                                 .fillMaxHeight()
-                                .verticalScroll(rememberScrollState()),
+                                .verticalScroll(expandedPreviewScrollState),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             WallpaperPreviewSection(
@@ -337,7 +285,7 @@ fun WallpaperScreen(
                             modifier = Modifier
                                 .weight(0.95f)
                                 .fillMaxHeight()
-                                .verticalScroll(rememberScrollState()),
+                                .verticalScroll(expandedSettingsScrollState),
                         ) {
                             SettingsAndHealthSection(
                                 settings = settings,
@@ -364,7 +312,7 @@ fun WallpaperScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
+                            .verticalScroll(compactScrollState)
                             .padding(horizontal = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -403,7 +351,119 @@ fun WallpaperScreen(
                 }
             }
         }
-    }
+
+        // 悬浮顶栏：随滚动进度上滑隐藏（内容在下方全幅滚动，无布局跳动）。
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .onSizeChanged { topBarHeightPx = it.height }
+                .graphicsLayer {
+                    translationY = -topBarHeightPx * barsFraction
+                    alpha = 1f - barsFraction
+                },
+        ) {
+            SmallTopAppBar(
+                title = "寰宇星图",
+                actions = {
+                    IconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.loadArchive(forceRefreshImage = true)
+                        },
+                        enabled = !isRefreshing && barsInteractive,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_refresh),
+                            contentDescription = "刷新壁纸",
+                            tint = MiuixTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .rotate(refreshRotation),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                },
+            )
+        }
+
+        // 悬浮底栏：随滚动进度下滑隐藏；隐藏过半后按钮禁用，避免隐形误触。
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .onSizeChanged { if (it.height > 0) bottomBarHeightPx = it.height }
+                .graphicsLayer {
+                    translationY = bottomBarHeightPx * barsFraction
+                    alpha = 1f - barsFraction
+                },
+        ) {
+            val state = uiState as? WallpaperUiState.Success
+            if (state != null) {
+                FloatingBottomBar {
+                    Button(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            requestSaveToGallery()
+                        },
+                        enabled = barsInteractive && state.imageFile != null && !state.isSavingToGallery && !state.isDownloadingSelected,
+                        colors = ButtonDefaults.buttonColors(),
+                        modifier = Modifier.height(48.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_save_gallery),
+                            contentDescription = "保存到相册",
+                            tint = MiuixTheme.colorScheme.onSecondaryVariant,
+                            modifier = Modifier.size(19.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (state.isSavingToGallery) "保存中…" else "存相册",
+                            style = MiuixTheme.textStyles.body2,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MiuixTheme.colorScheme.onSecondaryVariant,
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            viewModel.applyWallpaperNow()
+                        },
+                        enabled = barsInteractive && state.imageFile != null && !state.isSettingWallpaper && !state.isDownloadingSelected,
+                        colors = ButtonDefaults.buttonColorsPrimary(),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
+                    ) {
+                        if (state.isSettingWallpaper) {
+                            InfiniteProgressIndicator(modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "正在设置壁纸…",
+                                style = MiuixTheme.textStyles.body1,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MiuixTheme.colorScheme.onPrimary,
+                            )
+                        } else {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_wallpaper),
+                                contentDescription = null,
+                                tint = MiuixTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(19.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "设为壁纸",
+                                style = MiuixTheme.textStyles.body1,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MiuixTheme.colorScheme.onPrimary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
 
     val successState = uiState as? WallpaperUiState.Success
     val previewFile = successState?.imageFile
@@ -1451,4 +1511,55 @@ private fun FullscreenWallpaperOverlay(
 private fun formatCompactDate(raw: String): String {
     if (raw.length != 8) return raw.ifBlank { "今日" }
     return "${raw.substring(0, 4)}-${raw.substring(4, 6)}-${raw.substring(6, 8)}"
+}
+
+/**
+ * 顶栏/底栏滚动联动进度：0 = 全显，1 = 全隐。
+ * 由滚动增量直接驱动（跟手），不走固定时长动画，避免与手势脱节。
+ */
+private class BarsScrollController {
+    var fraction by mutableFloatStateOf(0f)
+
+    fun onScrollDelta(deltaPx: Int, atTop: Boolean, thresholdPx: Float) {
+        fraction = if (atTop) {
+            0f
+        } else {
+            (fraction + deltaPx / thresholdPx).coerceIn(0f, 1f)
+        }
+    }
+
+    fun show() {
+        fraction = 0f
+    }
+}
+
+/**
+ * 把一个滚动容器的增量喂给 [BarsScrollController]：
+ * 向下滚（value 增大）隐藏顶/底栏，向上滚显示，回到顶部必显。
+ * 容器离开组合（如横竖屏/宽窄布局切换）时恢复显示，避免栏停在半隐状态。
+ */
+@Composable
+private fun BarsScrollEffect(
+    scrollState: ScrollState,
+    controller: BarsScrollController,
+) {
+    val thresholdPx = with(LocalDensity.current) { 144.dp.toPx() }
+    LaunchedEffect(scrollState, controller, thresholdPx) {
+        var lastValue = scrollState.value
+        try {
+            snapshotFlow { scrollState.value }.collect { value ->
+                val delta = value - lastValue
+                lastValue = value
+                if (delta != 0) {
+                    controller.onScrollDelta(
+                        deltaPx = delta,
+                        atTop = value == 0,
+                        thresholdPx = thresholdPx,
+                    )
+                }
+            }
+        } finally {
+            controller.show()
+        }
+    }
 }
