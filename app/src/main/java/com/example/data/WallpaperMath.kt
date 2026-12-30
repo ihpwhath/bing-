@@ -74,9 +74,29 @@ object WallpaperMath {
         return max(1, sampleSize)
     }
 
-    fun selectBingResolutionSuffix(resolutionMode: Int, screenWidth: Int, screenHeight: Int): String {
+    /**
+     * Auto mode (0): tablets and any screen beyond FHD download UHD so large
+     * displays are not fed a blurry 1920x1080 image; FHD phones keep the
+     * orientation-matched FHD variant. Mode 1 always forces UHD.
+     */
+    fun selectBingResolutionSuffix(
+        resolutionMode: Int,
+        screenWidth: Int,
+        screenHeight: Int,
+        isTablet: Boolean = false,
+    ): String {
         if (resolutionMode == 1) return "UHD.jpg"
+        val longSide = maxOf(screenWidth, screenHeight)
+        val shortSide = minOf(screenWidth, screenHeight)
+        if (isTablet || longSide > 1920 || shortSide > 1080) return "UHD.jpg"
         return if (screenWidth >= screenHeight) "1920x1080.jpg" else "1080x1920.jpg"
+    }
+
+    fun resolutionKeyFromSuffix(suffix: String): String = when (suffix) {
+        "UHD.jpg" -> "uhd"
+        "1080x1920.jpg" -> "1080x1920"
+        "1920x1080.jpg" -> "1920x1080"
+        else -> suffix.removeSuffix(".jpg").lowercase()
     }
 
     fun sanitizeFileComponent(raw: String, maxLen: Int = 48): String {

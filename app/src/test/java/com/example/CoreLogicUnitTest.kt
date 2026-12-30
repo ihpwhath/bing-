@@ -46,7 +46,8 @@ class CoreLogicUnitTest {
     @Test
     fun selectBingResolutionSuffix_adaptsToOrientationAndMode() {
         assertEquals("1080x1920.jpg", WallpaperMath.selectBingResolutionSuffix(0, 1080, 2400))
-        assertEquals("1920x1080.jpg", WallpaperMath.selectBingResolutionSuffix(0, 2560, 1600))
+        assertEquals("UHD.jpg", WallpaperMath.selectBingResolutionSuffix(0, 2560, 1600))
+        assertEquals("1920x1080.jpg", WallpaperMath.selectBingResolutionSuffix(0, 1920, 1080))
         assertEquals("UHD.jpg", WallpaperMath.selectBingResolutionSuffix(1, 1080, 2400))
     }
 
@@ -86,9 +87,9 @@ class CoreLogicUnitTest {
 
     @Test
     fun idempotentAppliedKey_distinguishesDateModeAndTarget() {
-        val k1 = PreferencesManager.buildAppliedKey("20261224", 0, 0)
-        val k2 = PreferencesManager.buildAppliedKey("20261224", 1, 0)
-        val k3 = PreferencesManager.buildAppliedKey("20261225", 0, 0)
+        val k1 = PreferencesManager.buildAppliedKey("20261224", 0, 0, "phone", "1080x1920")
+        val k2 = PreferencesManager.buildAppliedKey("20261224", 1, 0, "phone", "uhd")
+        val k3 = PreferencesManager.buildAppliedKey("20261225", 0, 0, "tablet", "uhd")
         assertTrue(k1 != k2)
         assertTrue(k1 != k3)
     }

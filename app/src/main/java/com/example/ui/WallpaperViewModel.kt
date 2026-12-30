@@ -62,6 +62,7 @@ data class WallpaperSettingsState(
     val dailyIntervalHours: Int = 24,
     val cacheSize: String = "…",
     val perfLoggingEnabled: Boolean = false,
+    val hazeBlurEnabled: Boolean = true,
 )
 
 class WallpaperViewModel(application: Application) : AndroidViewModel(application) {
@@ -102,6 +103,7 @@ class WallpaperViewModel(application: Application) : AndroidViewModel(applicatio
                     dailyIntervalHours = prefs.dailyUpdateIntervalHours,
                     cacheSize = BingWallpaperRepository.getCacheSizeString(appContext),
                     perfLoggingEnabled = prefs.perfLoggingEnabled,
+                    hazeBlurEnabled = prefs.hazeBlurEnabled,
                 )
             }
             _settings.value = loadedSettings
@@ -398,6 +400,13 @@ class WallpaperViewModel(application: Application) : AndroidViewModel(applicatio
         _settings.update { it.copy(wallpaperTarget = target) }
         viewModelScope.launch(Dispatchers.IO) {
             PreferencesManager(appContext).wallpaperTarget = target
+        }
+    }
+
+    fun setHazeBlurEnabled(enabled: Boolean) {
+        _settings.update { it.copy(hazeBlurEnabled = enabled) }
+        viewModelScope.launch(Dispatchers.IO) {
+            PreferencesManager(appContext).hazeBlurEnabled = enabled
         }
     }
 

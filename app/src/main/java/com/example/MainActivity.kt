@@ -19,8 +19,9 @@ import kotlinx.coroutines.withContext
 
 /**
  * Single-activity wallpaper host:
- * - Eliminates the double-Activity jump when autoChangeOnLaunch is enabled: runs inline and finishes
- *   immediately on CST idempotent hit or success, falling seamlessly into the home UI on failure.
+ * - When autoChangeOnLaunch is enabled, runs inline: a genuinely new wallpaper applies silently
+ *   and finishes; if today's wallpaper is already applied (idempotent hit) or applying fails,
+ *   falls through into the home UI so the user can always reach the settings.
  */
 class MainActivity : ComponentActivity() {
 
@@ -53,12 +54,16 @@ class MainActivity : ComponentActivity() {
                 PerfTracer.record("launch_auto_inline", startMs) {
                     "ok=${result.success} skipped=${result.skippedAlreadyApplied}"
                 }
-                Toast.makeText(applicationContext, result.summaryMessage, Toast.LENGTH_SHORT).show()
-
-                if (result.success || result.partialSuccess) {
-                    finish()
-                } else {
+                if (result.skippedAlreadyApplied) {
+                    // Already applied today: open the UI normally instead of flashing a toast and exiting.
                     renderUi()
+                } else {
+                    Toast.makeText(applicationContext, result.summaryMessage, Toast.LENGTH_SHORT).show()
+                    if (result.success || result.partialSuccess) {
+                        finish()
+                    } else {
+                        renderUi()
+                    }
                 }
             }
             return

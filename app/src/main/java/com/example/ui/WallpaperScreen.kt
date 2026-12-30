@@ -98,7 +98,14 @@ import com.example.BuildConfig
 import com.example.R
 import com.example.diagnostics.BackgroundHealthChecker
 import com.example.diagnostics.BackgroundHealthReport
+import com.example.data.DeviceProfileResolver
+import com.example.data.WallpaperMath
 import com.example.diagnostics.BackgroundHealthSummary
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.blur.hazeBlur
+import dev.chrisbanes.haze.blur.materials.HazeMaterials
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import com.example.ui.components.FloatingBottomBar
 import com.example.ui.components.ShimmerPlaceholder
 import com.example.ui.components.StarfieldCanvas
@@ -231,6 +238,8 @@ fun WallpaperScreen(
     var topBarHeightPx by remember { mutableIntStateOf(0) }
     var bottomBarHeightPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
+    val hazeState = rememberHazeState()
+    val hazeEnabled = settings.hazeBlurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val barsFraction = barsController.fraction
     val barsInteractive = barsFraction < 0.5f
 
@@ -239,10 +248,17 @@ fun WallpaperScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MiuixTheme.colorScheme.surface),
+                .then(if (hazeEnabled) Modifier.hazeSource(hazeState) else Modifier)
+                // 设置区使用干净底色：浅色纯白，深色保留主题 surface，避免白底白字。
+                // 星点效果只放在壁纸预览区内，不再铺满整个页面。
+                .background(
+                    if (MiuixTheme.colorScheme.surface.luminance() < 0.5f) {
+                        MiuixTheme.colorScheme.surface
+                    } else {
+                        Color.White
+                    },
+                ),
         ) {
-            StarfieldCanvas(modifier = Modifier.fillMaxSize())
-
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
@@ -298,6 +314,7 @@ fun WallpaperScreen(
                                 onSetResolutionMode = viewModel::setResolutionMode,
                                 onSetWallpaperTarget = viewModel::setWallpaperTarget,
                                 onSetPerfLoggingEnabled = viewModel::setPerfLoggingEnabled,
+                            onSetHazeBlurEnabled = viewModel::setHazeBlurEnabled,
                                 onClearCache = viewModel::clearCache,
                                 onPinWidget = { viewModel.requestPinWidget(context) },
                                 onAddTile = { viewModel.requestAddQsTile(context) },
@@ -338,6 +355,7 @@ fun WallpaperScreen(
                             onSetResolutionMode = viewModel::setResolutionMode,
                             onSetWallpaperTarget = viewModel::setWallpaperTarget,
                             onSetPerfLoggingEnabled = viewModel::setPerfLoggingEnabled,
+                            onSetHazeBlurEnabled = viewModel::setHazeBlurEnabled,
                             onClearCache = viewModel::clearCache,
                             onPinWidget = { viewModel.requestPinWidget(context) },
                             onAddTile = { viewModel.requestAddQsTile(context) },
@@ -361,7 +379,14 @@ fun WallpaperScreen(
                 .graphicsLayer {
                     translationY = -topBarHeightPx * barsFraction
                     alpha = 1f - barsFraction
-                },
+                }
+                .then(
+                    if (hazeEnabled) {
+                        Modifier.hazeBlur(HazeInput.Sources(hazeState), HazeMaterials.thin())
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
             SmallTopAppBar(
                 title = "寰宇星图",
@@ -396,7 +421,14 @@ fun WallpaperScreen(
                 .graphicsLayer {
                     translationY = bottomBarHeightPx * barsFraction
                     alpha = 1f - barsFraction
-                },
+                }
+                .then(
+                    if (hazeEnabled) {
+                        Modifier.hazeBlur(HazeInput.Sources(hazeState), HazeMaterials.thin())
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
             val state = uiState as? WallpaperUiState.Success
             if (state != null) {
@@ -504,6 +536,10 @@ private fun WallpaperPreviewSection(
     val previewAspect = if (isExpandedWidth) 16f / 10f else 9f / 14.5f
     val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
     val haptic = LocalHapticFeedback.current
+
+    // 星点效果只保留在壁纸预览区，设置区保持干净底色。
+    Box(modifier = Modifier.fillMaxWidth()) {
+        StarfieldCanvas(modifier = Modifier.matchParentSize())
 
     AnimatedContent(
         targetState = uiState,
@@ -770,6 +806,7 @@ private fun WallpaperPreviewSection(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -784,6 +821,7 @@ private fun SettingsAndHealthSection(
     onSetResolutionMode: (Int) -> Unit,
     onSetWallpaperTarget: (Int) -> Unit,
     onSetPerfLoggingEnabled: (Boolean) -> Unit,
+    onSetHazeBlurEnabled: (Boolean) -> Unit,
     onClearCache: () -> Unit,
     onPinWidget: () -> Unit,
     onAddTile: () -> Unit,
@@ -864,6 +902,38 @@ private fun SettingsAndHealthSection(
                 title = "本地壁纸缓存",
                 summary = "自动滚动清理（10 MB 上限），当前占用 ${settings.cacheSize}，点击立即清理",
                 onClick = onClearCache,
+            )
+
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+
+            SwitchPreference(
+                title = "界面毛玻璃效果",
+                summary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    "顶栏与底栏实时毛玻璃（Haze），中低端设备可关闭省电"
+                } else {
+                    "当前系统低于 Android 12，已自动降级为半透明背景"
+                },
+                checked = settings.hazeBlurEnabled &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+                onCheckedChange = onSetHazeBlurEnabled,
+            )
+
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+
+            val deviceProfile = remember(context) { DeviceProfileResolver.resolve(context) }
+            val deviceSuffix = WallpaperMath.selectBingResolutionSuffix(
+                settings.resolutionMode,
+                deviceProfile.physicalWidthPx,
+                deviceProfile.physicalHeightPx,
+                deviceProfile.isTablet,
+            )
+            BasicComponent(
+                title = "屏幕形态与选图策略",
+                summary = "${if (deviceProfile.isTablet) "平板" else "手机"}" +
+                    "（系统 sw${deviceProfile.smallestWidthDp}dp）· " +
+                    "${deviceProfile.physicalWidthPx}×${deviceProfile.physicalHeightPx} · " +
+                    "自动选 ${deviceSuffix.removeSuffix(".jpg")}",
+                onClick = null,
             )
         }
 

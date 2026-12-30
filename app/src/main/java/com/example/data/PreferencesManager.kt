@@ -83,6 +83,10 @@ class PreferencesManager(context: Context) {
         get() = prefs.getBoolean(KEY_PERF_LOGGING_ENABLED, false)
         set(value) = prefs.edit().putBoolean(KEY_PERF_LOGGING_ENABLED, value).apply()
 
+    var hazeBlurEnabled: Boolean
+        get() = prefs.getBoolean(KEY_HAZE_BLUR, true)
+        set(value) = prefs.edit().putBoolean(KEY_HAZE_BLUR, value).apply()
+
     @Synchronized
     fun appendWorkerLog(log: WorkerRunLog) {
         val current = getWorkerLogs().toMutableList()
@@ -151,10 +155,22 @@ class PreferencesManager(context: Context) {
         private const val KEY_SCHEDULED_WORK_SIGNATURE = "scheduled_work_signature"
         private const val KEY_LAST_WIDGET_FINGERPRINT = "last_widget_fingerprint"
         private const val KEY_PERF_LOGGING_ENABLED = "perf_logging_enabled"
+        private const val KEY_HAZE_BLUR = "enable_haze_blur"
         private const val KEY_WORKER_LOGS = "worker_logs_v1"
         private const val MAX_LOG_ENTRIES = 10
 
-        fun buildAppliedKey(endDate: String, resolutionMode: Int, target: Int): String =
-            "${endDate}_m${resolutionMode}_t$target"
+        /**
+         * v2 key carries form factor and resolution so a tablet (or a foldable
+         * changing posture) never hits a phone-era "already applied" record,
+         * and pre-upgrade keys never match, forcing one fresh UHD apply.
+         * Tablet keys omit orientation: rotation must not re-apply.
+         */
+        fun buildAppliedKey(
+            endDate: String,
+            resolutionMode: Int,
+            target: Int,
+            formFactorKey: String,
+            resolutionKey: String,
+        ): String = "v2_${endDate}_m${resolutionMode}_t${target}_${formFactorKey}_${resolutionKey}"
     }
 }

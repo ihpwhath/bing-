@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.huanyuxingtu.app"
     minSdk = 24
     targetSdk = 37
-    versionCode = 500005
-    versionName = "5.0.5"
+    versionCode = 500006
+    versionName = "5.0.6"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     vectorDrawables.useSupportLibrary = true
@@ -106,6 +106,9 @@ dependencies {
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.okhttp)
+  implementation(libs.haze)
+  implementation(libs.haze.blur)
+  implementation(libs.haze.blur.materials)
 
   testImplementation(libs.junit)
 
@@ -115,6 +118,7 @@ dependencies {
   androidTestImplementation(libs.androidx.junit)
   androidTestImplementation(libs.androidx.runner)
 
+  debugImplementation(libs.leakcanary.android)
   debugImplementation(libs.androidx.compose.ui.test.manifest)
   debugImplementation(libs.androidx.compose.ui.tooling)
 }

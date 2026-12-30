@@ -35,8 +35,29 @@ object BingWallpaperRepository {
     private const val HOST_GLOBAL = "https://www.bing.com"
     private val downloadMutex = Mutex()
 
-    data class ScreenSize(val width: Int, val height: Int) {
-        val orientationTag: String get() = if (width >= height) "L" else "P"
+    data class ScreenSize(
+        val width: Int,
+        val height: Int,
+        val isTablet: Boolean = false,
+        val smallestWidthDp: Int = 0,
+    ) {
+        val orientationTag: String get() = if (width >= height) "land" else "port"
+        val formFactorKey: String get() = if (isTablet) "tablet" else "phone"
+    }
+
+    /** v2 applied key for the current device profile (see PreferencesManager). */
+    fun appliedKeyFor(context: Context, endDate: String, resolutionMode: Int, target: Int): String {
+        val screen = resolveScreenSize(context)
+        val suffix = WallpaperMath.selectBingResolutionSuffix(
+            resolutionMode, screen.width, screen.height, screen.isTablet,
+        )
+        return PreferencesManager.buildAppliedKey(
+            endDate = endDate,
+            resolutionMode = resolutionMode,
+            target = target,
+            formFactorKey = screen.formFactorKey,
+            resolutionKey = WallpaperMath.resolutionKeyFromSuffix(suffix),
+        )
     }
 
     data class CachedArchiveSnapshot(
@@ -51,24 +72,12 @@ object BingWallpaperRepository {
     }
 
     fun resolveScreenSize(context: Context): ScreenSize {
-        val appContext = context.applicationContext
-        val configOrientation = appContext.resources.configuration.orientation
-        val displayManager = appContext.getSystemService(DisplayManager::class.java)
-        val defaultDisplay = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)
-        val mode = defaultDisplay?.mode
-        if (mode != null && mode.physicalWidth > 0 && mode.physicalHeight > 0) {
-            val shortSide = minOf(mode.physicalWidth, mode.physicalHeight)
-            val longSide = maxOf(mode.physicalWidth, mode.physicalHeight)
-            return if (configOrientation == Configuration.ORIENTATION_LANDSCAPE) {
-                ScreenSize(longSide, shortSide)
-            } else {
-                ScreenSize(shortSide, longSide)
-            }
-        }
-        val metrics = appContext.resources.displayMetrics
+        val profile = DeviceProfileResolver.resolve(context)
         return ScreenSize(
-            width = metrics.widthPixels.coerceAtLeast(720),
-            height = metrics.heightPixels.coerceAtLeast(1280),
+            width = profile.physicalWidthPx,
+            height = profile.physicalHeightPx,
+            isTablet = profile.isTablet,
+            smallestWidthDp = profile.smallestWidthDp,
         )
     }
 
@@ -184,7 +193,7 @@ object BingWallpaperRepository {
     ): List<BingImage> {
         val jsonObject = JSONObject(rawJson)
         val imagesArray = jsonObject.optJSONArray("images") ?: return emptyList()
-        val suffix = WallpaperMath.selectBingResolutionSuffix(resolutionMode, screen.width, screen.height)
+        val suffix = WallpaperMath.selectBingResolutionSuffix(resolutionMode, screen.width, screen.height, screen.isTablet)
 
         return buildList(imagesArray.length()) {
             for (i in 0 until imagesArray.length()) {
@@ -226,7 +235,13 @@ object BingWallpaperRepository {
 
     private fun buildCacheFile(context: Context, image: BingImage, screen: ScreenSize): File {
         val safeDate = WallpaperMath.sanitizeFileComponent(image.endDate.ifBlank { todayCompactDate() }, 16)
-        val fileName = "bing_${safeDate}_m${image.resolutionMode}_${screen.orientationTag}.jpg"
+        val suffix = WallpaperMath.selectBingResolutionSuffix(
+            image.resolutionMode, screen.width, screen.height, screen.isTablet,
+        )
+        val resKey = WallpaperMath.resolutionKeyFromSuffix(suffix)
+        // Tablets share one rotation-safe file; phones keep orientation split.
+        val layoutTag = if (screen.isTablet) "rot" else screen.orientationTag
+        val fileName = "bing_${safeDate}_m${image.resolutionMode}_${screen.formFactorKey}_${resKey}_${layoutTag}.jpg"
         return File(getWallpaperCacheDir(context), fileName)
     }
 
@@ -271,7 +286,7 @@ object BingWallpaperRepository {
                     val dims = readImageDimensions(rawTemp)
                         ?: throw IOException("下载的图片数据损坏或格式无效")
 
-                    if (candidateUrl.endsWith("UHD.jpg", ignoreCase = true)) {
+                    if (candidateUrl.endsWith("UHD.jpg", ignoreCase = true) && !screen.isTablet) {
                         cropUhdWithRegionDecoder(rawTemp, finalTemp, dims.first, dims.second, screen)
                         rawTemp.delete()
                         if (!finalTemp.exists() || finalTemp.length() < 1024L) {
@@ -531,7 +546,7 @@ object BingWallpaperRepository {
             prefs.lastUpdateTimestamp = System.currentTimeMillis()
             if (image != null) {
                 prefs.lastAppliedDate = image.endDate
-                prefs.lastAppliedKey = PreferencesManager.buildAppliedKey(image.endDate, image.resolutionMode, target)
+                prefs.lastAppliedKey = appliedKeyFor(appContext, image.endDate, image.resolutionMode, target)
             }
         }
 
@@ -556,11 +571,7 @@ object BingWallpaperRepository {
     suspend fun isTodayAlreadyAppliedLocally(context: Context): Boolean = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
         val prefs = PreferencesManager(appContext)
-        val expectedKey = PreferencesManager.buildAppliedKey(
-            endDate = todayCompactDate(),
-            resolutionMode = prefs.resolutionMode,
-            target = prefs.wallpaperTarget,
-        )
+        val expectedKey = appliedKeyFor(appContext, todayCompactDate(), prefs.resolutionMode, prefs.wallpaperTarget)
         if (prefs.lastAppliedKey != expectedKey) return@withContext false
         val cachedPath = prefs.lastCachedImagePath ?: return@withContext false
         val cachedFile = File(cachedPath)
@@ -583,7 +594,7 @@ object BingWallpaperRepository {
         val resMode = prefs.resolutionMode
         val target = prefs.wallpaperTarget
         val todayCst = todayCompactDate()
-        val expectedTodayKey = PreferencesManager.buildAppliedKey(todayCst, resMode, target)
+        val expectedTodayKey = appliedKeyFor(appContext, todayCst, resMode, target)
 
         // Early local CST idempotency gate BEFORE any network call (E6 / ROI #1)
         if (!force && prefs.lastAppliedKey == expectedTodayKey) {
@@ -645,7 +656,7 @@ object BingWallpaperRepository {
         }
 
         val todayImage = archiveResult.getOrThrow().first()
-        val expectedKey = PreferencesManager.buildAppliedKey(todayImage.endDate, resMode, target)
+        val expectedKey = appliedKeyFor(appContext, todayImage.endDate, resMode, target)
         val existingFile = getCachedFileIfValid(appContext, todayImage)
 
         if (!force && prefs.lastAppliedKey == expectedKey && existingFile != null) {
