@@ -45,7 +45,8 @@ class CoreLogicUnitTest {
 
     @Test
     fun selectBingResolutionSuffix_adaptsToOrientationAndMode() {
-        assertEquals("1080x1920.jpg", WallpaperMath.selectBingResolutionSuffix(0, 1080, 2400))
+        assertEquals("1080x1920.jpg", WallpaperMath.selectBingResolutionSuffix(0, 1080, 1920))
+        assertEquals("UHD.jpg", WallpaperMath.selectBingResolutionSuffix(0, 1080, 2400))
         assertEquals("UHD.jpg", WallpaperMath.selectBingResolutionSuffix(0, 2560, 1600))
         assertEquals("1920x1080.jpg", WallpaperMath.selectBingResolutionSuffix(0, 1920, 1080))
         assertEquals("UHD.jpg", WallpaperMath.selectBingResolutionSuffix(1, 1080, 2400))
@@ -101,4 +102,3 @@ class CoreLogicUnitTest {
     }
 
 }
-
