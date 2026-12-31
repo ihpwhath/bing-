@@ -9,6 +9,8 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import coil.Coil
+import coil.annotation.ExperimentalCoilApi
 import com.example.QuickApplyActivity
 import com.example.R
 import com.example.data.BingImage
@@ -41,12 +43,14 @@ sealed class WallpaperUiState {
         val selectedIndex: Int,
         val imageFile: File?,
         val cachedFiles: Map<String, File> = emptyMap(),
+        val palettes: Map<String, WallpaperPalette> = emptyMap(),
         val isDownloadingSelected: Boolean = false,
         val isSettingWallpaper: Boolean = false,
         val isSavingToGallery: Boolean = false,
         val statusMessage: String? = null,
     ) : WallpaperUiState() {
         val currentImage: BingImage get() = archive[selectedIndex.coerceIn(0, archive.lastIndex)]
+        val currentPalette: WallpaperPalette get() = palettes[currentImage.stableId] ?: WallpaperPalette.Default
     }
 
     @Immutable
@@ -131,13 +135,22 @@ class WallpaperViewModel(application: Application) : AndroidViewModel(applicatio
             val snapshot = BingWallpaperRepository.loadCachedArchiveSnapshot(appContext, resMode)
             if (snapshot != null) {
                 val diskMap = scanCachedFilesMap(snapshot.archive)
+                val todayImg = snapshot.archive.first()
+                val existingPalettes = (_uiState.value as? WallpaperUiState.Success)?.palettes.orEmpty()
+                val initialPalettes = if (snapshot.todayFile != null && todayImg.stableId !in existingPalettes) {
+                    existingPalettes + (todayImg.stableId to WallpaperAesthetics.extractPaletteFromFile(snapshot.todayFile))
+                } else {
+                    existingPalettes
+                }
                 _uiState.value = WallpaperUiState.Success(
                     archive = snapshot.archive,
                     selectedIndex = 0,
                     imageFile = snapshot.todayFile,
                     cachedFiles = diskMap,
+                    palettes = initialPalettes,
                     isDownloadingSelected = snapshot.todayFile == null || forceRefreshImage,
                 )
+                extractRemainingPalettesAsync(diskMap)
                 PerfTracer.record("wallpaper_cache_first_frame", startMs) {
                     "upToDate=${snapshot.isUpToDateForToday} hasFile=${snapshot.todayFile != null}"
                 }
@@ -175,13 +188,19 @@ class WallpaperViewModel(application: Application) : AndroidViewModel(applicatio
             val selectedImage = list.first()
             val diskMap = scanCachedFilesMap(list)
             val cached = diskMap[selectedImage.stableId]
+            val existingPalettes = (_uiState.value as? WallpaperUiState.Success)?.palettes.orEmpty()
             _uiState.value = WallpaperUiState.Success(
                 archive = list,
                 selectedIndex = 0,
                 imageFile = cached,
                 cachedFiles = diskMap,
+                palettes = existingPalettes,
                 isDownloadingSelected = cached == null || forceRefreshImage,
             )
+            if (cached != null) {
+                ensurePaletteExtractedAsync(selectedImage.stableId, cached)
+            }
+            extractRemainingPalettesAsync(diskMap)
 
             val fileResult = BingWallpaperRepository.downloadImageToCache(
                 context = appContext,
@@ -189,6 +208,11 @@ class WallpaperViewModel(application: Application) : AndroidViewModel(applicatio
                 forceRefresh = forceRefreshImage,
             )
             val downloadedFile = fileResult.getOrNull()
+            val extractedPalette = if (downloadedFile != null) {
+                WallpaperAesthetics.extractPaletteFromFile(downloadedFile)
+            } else {
+                null
+            }
             _uiState.update { state ->
                 if (state is WallpaperUiState.Success && state.selectedIndex == 0) {
                     val updatedMap = if (downloadedFile != null) {
@@ -196,9 +220,15 @@ class WallpaperViewModel(application: Application) : AndroidViewModel(applicatio
                     } else {
                         state.cachedFiles
                     }
+                    val updatedPalettes = if (extractedPalette != null) {
+                        state.palettes + (selectedImage.stableId to extractedPalette)
+                    } else {
+                        state.palettes
+                    }
                     state.copy(
                         imageFile = downloadedFile ?: state.imageFile,
                         cachedFiles = updatedMap,
+                        palettes = updatedPalettes,
                         isDownloadingSelected = false,
                         statusMessage = if (downloadedFile == null) {
                             fileResult.exceptionOrNull()?.localizedMessage ?: "图片下载失败"
@@ -246,10 +276,18 @@ class WallpaperViewModel(application: Application) : AndroidViewModel(applicatio
                     state
                 }
             }
-            if (cached != null) return@launch
+            if (cached != null) {
+                ensurePaletteExtractedAsync(chosen.stableId, cached)
+                return@launch
+            }
 
             val fileResult = BingWallpaperRepository.downloadImageToCache(appContext, chosen, forceRefresh = false)
             val downloaded = fileResult.getOrNull()
+            val extractedPalette = if (downloaded != null) {
+                WallpaperAesthetics.extractPaletteFromFile(downloaded)
+            } else {
+                null
+            }
             _uiState.update { state ->
                 if (state is WallpaperUiState.Success && state.selectedIndex == index) {
                     val updatedMap = if (downloaded != null) {
@@ -257,9 +295,15 @@ class WallpaperViewModel(application: Application) : AndroidViewModel(applicatio
                     } else {
                         state.cachedFiles
                     }
+                    val updatedPalettes = if (extractedPalette != null) {
+                        state.palettes + (chosen.stableId to extractedPalette)
+                    } else {
+                        state.palettes
+                    }
                     state.copy(
                         imageFile = downloaded,
                         cachedFiles = updatedMap,
+                        palettes = updatedPalettes,
                         isDownloadingSelected = false,
                         statusMessage = if (fileResult.isFailure) {
                             fileResult.exceptionOrNull()?.localizedMessage ?: "图片下载失败"
@@ -445,9 +489,26 @@ class WallpaperViewModel(application: Application) : AndroidViewModel(applicatio
         )
     }
 
+    @OptIn(ExperimentalCoilApi::class)
     fun clearCache() {
         viewModelScope.launch {
             BingWallpaperRepository.clearCacheSuspend(appContext)
+            withContext(Dispatchers.IO) {
+                try {
+                    Coil.imageLoader(appContext).diskCache?.clear()
+                } catch (_: Throwable) {
+                }
+                try {
+                    Coil.imageLoader(appContext).memoryCache?.clear()
+                } catch (_: Throwable) {
+                }
+            }
+            _uiState.update { state ->
+                (state as? WallpaperUiState.Success)?.copy(
+                    cachedFiles = emptyMap(),
+                    palettes = emptyMap(),
+                ) ?: state
+            }
             refreshCacheSizeAsync()
             postStatus("壁纸缓存已清理")
         }
@@ -522,6 +583,44 @@ class WallpaperViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             val formatted = BingWallpaperRepository.getCacheSizeStringSuspend(appContext)
             _settings.update { it.copy(cacheSize = formatted) }
+        }
+    }
+
+    private fun ensurePaletteExtractedAsync(stableId: String, file: File) {
+        val current = _uiState.value as? WallpaperUiState.Success ?: return
+        if (stableId in current.palettes) return
+        viewModelScope.launch {
+            val palette = WallpaperAesthetics.extractPaletteFromFile(file)
+            _uiState.update { state ->
+                if (state is WallpaperUiState.Success && stableId !in state.palettes) {
+                    state.copy(palettes = state.palettes + (stableId to palette))
+                } else {
+                    state
+                }
+            }
+        }
+    }
+
+    private fun extractRemainingPalettesAsync(diskMap: Map<String, File>) {
+        if (diskMap.isEmpty()) return
+        viewModelScope.launch {
+            val existing = (_uiState.value as? WallpaperUiState.Success)?.palettes.orEmpty()
+            val newlyExtracted = buildMap {
+                for ((id, file) in diskMap) {
+                    if (id !in existing) {
+                        put(id, WallpaperAesthetics.extractPaletteFromFile(file))
+                    }
+                }
+            }
+            if (newlyExtracted.isNotEmpty()) {
+                _uiState.update { state ->
+                    if (state is WallpaperUiState.Success) {
+                        state.copy(palettes = state.palettes + newlyExtracted)
+                    } else {
+                        state
+                    }
+                }
+            }
         }
     }
 

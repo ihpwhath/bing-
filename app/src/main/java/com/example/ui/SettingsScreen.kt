@@ -1,8 +1,11 @@
 package com.example.ui
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +36,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
@@ -235,11 +239,13 @@ fun SettingsScreen(
                 SmallTitle(text = "外观与存储")
                 Card(modifier = Modifier.fillMaxWidth()) {
                     SwitchPreference(
-                        title = "界面毛玻璃效果",
-                        summary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            "悬浮控件开启实时背景模糊，低功耗模式可关闭"
+                        title = "液态玻璃光学折射",
+                        summary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            "实时 AGSL 光学折射、边缘色散与高光液态玻璃，低功耗模式可关闭"
+                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            "悬浮控件开启实时毛玻璃效果，低功耗模式可关闭"
                         } else {
-                            "当前系统低于 Android 12，已自动使用半透明玻璃质感"
+                            "当前系统低于 Android 12，已自动使用光学高光半透明材质"
                         },
                         checked = settings.hazeBlurEnabled &&
                             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
@@ -273,7 +279,28 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     textAlign = TextAlign.Center,
                 )
-                Spacer(modifier = Modifier.height(28.dp))
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "GitHub：https://github.com/ihpwhath/bing-",
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.primary,
+                    textDecoration = TextDecoration.Underline,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            try {
+                                val intent = Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://github.com/ihpwhath/bing-"),
+                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                context.startActivity(intent)
+                            } catch (_: Throwable) {
+                            }
+                        }
+                        .padding(vertical = 4.dp),
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(modifier = Modifier.height(24.dp))
             }
         }
     }

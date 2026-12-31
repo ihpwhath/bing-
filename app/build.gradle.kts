@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.huanyuxingtu.app"
     minSdk = 24
     targetSdk = 37
-    versionCode = 500007
-    versionName = "5.0.7"
+    versionCode = 500008
+    versionName = "5.0.8"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     vectorDrawables.useSupportLibrary = true

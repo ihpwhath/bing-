@@ -7,6 +7,7 @@ import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -28,12 +29,15 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,6 +65,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,6 +80,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -83,35 +89,35 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
 import com.example.data.BingImage
+import com.example.ui.components.AmbientAtmosphereBackground
 import com.example.ui.components.GlassActionBar
 import com.example.ui.components.GlassCircleButton
 import com.example.ui.components.GlassSurface
+import com.example.ui.components.LiquidGlassBackdropState
 import com.example.ui.components.ShimmerPlaceholder
-import com.example.ui.components.StarfieldCanvas
 import com.example.ui.components.StatusBadge
+import com.example.ui.components.liquidGlassBackdrop
+import com.example.ui.components.rememberLiquidGlassBackdropState
 import com.example.ui.theme.SemanticErrorDark
 import com.example.ui.theme.SyncSystemBars
-import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.blur.hazeBlur
-import dev.chrisbanes.haze.blur.materials.HazeMaterials
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
@@ -119,8 +125,17 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
+
+private enum class PreviewMode {
+    GALLERY,
+    PURE,
+    LOCKSCREEN,
+}
 
 @Composable
 fun WallpaperScreen(
@@ -138,10 +153,32 @@ fun WallpaperScreen(
 
     var showSettings by remember { mutableStateOf(false) }
     var showZoomViewer by remember { mutableStateOf(false) }
-    var hudVisible by remember { mutableStateOf(true) }
+    var previewMode by remember { mutableStateOf(PreviewMode.GALLERY) }
+    var lockClockStyle by remember { mutableIntStateOf(0) } // 0 = 居中大时钟, 1 = 左上杂志时钟
 
-    // 全屏壁纸页保持白色状态栏/导航栏图标；进入设置页时交由 Miuix 主题明暗自动适配
-    SyncSystemBars(forceLightIcons = !showSettings)
+    val successState = uiState as? WallpaperUiState.Success
+    val targetPalette = successState?.currentPalette ?: WallpaperPalette.Default
+
+    // 动态感知取色平滑过渡（420ms 丝滑液体渐变）
+    val accentColor by animateColorAsState(
+        targetValue = targetPalette.accentColor,
+        animationSpec = tween(420, easing = FastOutSlowInEasing),
+        label = "palette_accent",
+    )
+    val scrimTint by animateColorAsState(
+        targetValue = targetPalette.scrimTintColor,
+        animationSpec = tween(420, easing = FastOutSlowInEasing),
+        label = "palette_scrim",
+    )
+    val glowColor by animateColorAsState(
+        targetValue = targetPalette.ambientGlowColor,
+        animationSpec = tween(420, easing = FastOutSlowInEasing),
+        label = "palette_glow",
+    )
+
+    // 锁屏预演且壁纸顶部为亮天空/白雪时自动切换深色系统栏图标；其余壁纸态保持纯净白色图标
+    val useDarkStatusInLockPreview = previewMode == PreviewMode.LOCKSCREEN && targetPalette.isTopRegionLight
+    SyncSystemBars(forceLightIcons = !showSettings && !useDarkStatusInLockPreview)
 
     // 预测性返回：全屏缩放查看器
     var zoomBackProgress by remember { mutableFloatStateOf(0f) }
@@ -171,6 +208,16 @@ fun WallpaperScreen(
             showSettings = false
         } catch (e: CancellationException) {
             settingsBackProgress = 0f
+            throw e
+        }
+    }
+
+    // 预测性返回：退出纯画布或锁屏预演态回到画廊主界面
+    PredictiveBackHandler(enabled = !showSettings && !showZoomViewer && previewMode != PreviewMode.GALLERY) { progress ->
+        try {
+            progress.collect { /* system gesture progress */ }
+            previewMode = PreviewMode.GALLERY
+        } catch (e: CancellationException) {
             throw e
         }
     }
@@ -211,17 +258,12 @@ fun WallpaperScreen(
         0f
     }
 
-    val hazeState = rememberHazeState()
-    val hazeEnabled = settings.hazeBlurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val glassSurfaceModifier = if (hazeEnabled) {
-        Modifier.hazeBlur(HazeInput.Sources(hazeState), HazeMaterials.thin())
-    } else {
-        Modifier
-    }
+    // 实时 AGSL 液态玻璃背景捕获层（零第三方模糊库，单 GPU 纹理供所有悬浮玻璃透镜折射）
+    val backdropState = rememberLiquidGlassBackdropState()
+    val liquidGlassEnabled = settings.hazeBlurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    var activePagerInvalidator by remember { mutableStateOf<() -> Unit>({}) }
 
-    val successState = uiState as? WallpaperUiState.Success
-
-    // 自动消隐的悬浮状态提示胶囊
+    // 自动消隐悬浮提示胶囊
     var activeToast by remember { mutableStateOf<String?>(null) }
     val rawStatus = successState?.statusMessage
     val isBusy = successState?.isSettingWallpaper == true || successState?.isSavingToGallery == true
@@ -237,20 +279,24 @@ fun WallpaperScreen(
         }
     }
 
+    val isGalleryHudVisible = previewMode == PreviewMode.GALLERY
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF0A0D14)),
     ) {
-        // 1. 全屏沉浸式壁纸主画布（支持左右滑动切换近 8 天壁纸，轻点隐藏/显示 HUD）
+        // 1. 全屏沉浸式壁纸画布（零开销 GPU 视差景深 + 轻点切纯画布 + 双击原图缩放）
         when (val state = uiState) {
             is WallpaperUiState.Loading -> {
-                FullScreenLoadingState()
+                FullScreenLoadingState(glowColor = glowColor, deepColor = scrimTint)
             }
 
             is WallpaperUiState.Error -> {
                 FullScreenErrorState(
                     message = state.message,
+                    glowColor = glowColor,
+                    deepColor = scrimTint,
                     onRetry = { viewModel.loadArchive(forceRefreshImage = true) },
                 )
             }
@@ -261,7 +307,6 @@ fun WallpaperScreen(
                     pageCount = { state.archive.size },
                 )
 
-                // Pager 滑动 -> 同步 ViewModel
                 LaunchedEffect(pagerState) {
                     snapshotFlow { pagerState.settledPage }
                         .distinctUntilChanged()
@@ -270,7 +315,6 @@ fun WallpaperScreen(
                         }
                 }
 
-                // 外部选中（例如点击底部缩略图条或刷新重置）-> 同步 Pager
                 LaunchedEffect(state.selectedIndex, state.archive.size) {
                     val target = state.selectedIndex.coerceIn(0, (state.archive.size - 1).coerceAtLeast(0))
                     if (pagerState.currentPage != target && !pagerState.isScrollInProgress) {
@@ -278,15 +322,30 @@ fun WallpaperScreen(
                     }
                 }
 
-                // 全屏壁纸背景源（提供给 Haze 毛玻璃采样）
+                val pagerInvalidator: () -> Unit = remember(pagerState) {
+                    {
+                        @Suppress("UNUSED_EXPRESSION")
+                        pagerState.currentPage
+                        @Suppress("UNUSED_EXPRESSION")
+                        pagerState.currentPageOffsetFraction
+                    }
+                }
+                LaunchedEffect(pagerInvalidator) {
+                    activePagerInvalidator = pagerInvalidator
+                }
+
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(if (hazeEnabled) Modifier.hazeSource(hazeState) else Modifier)
-                        .pointerInput(Unit) {
+                        .liquidGlassBackdrop(backdropState, enabled = liquidGlassEnabled)
+                        .pointerInput(previewMode) {
                             detectTapGestures(
                                 onTap = {
-                                    hudVisible = !hudVisible
+                                    previewMode = when (previewMode) {
+                                        PreviewMode.GALLERY -> PreviewMode.PURE
+                                        PreviewMode.PURE -> PreviewMode.GALLERY
+                                        PreviewMode.LOCKSCREEN -> PreviewMode.GALLERY
+                                    }
                                 },
                                 onDoubleTap = {
                                     if (state.imageFile != null) {
@@ -307,8 +366,12 @@ fun WallpaperScreen(
                         val localFile = state.cachedFiles[item.stableId]
                             ?: if (pageIndex == state.selectedIndex) state.imageFile else null
 
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            // 优先直接读本地缓存原图（0 网络）；未下载时仅复用已缓存的小缩略图占位，避免与原图重复拉取网络
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(0.dp)),
+                        ) {
+                            // 仅在 draw 阶段通过 graphicsLayer 读取 pageOffset，滑动时零重组 120Hz 视差
                             AsyncImage(
                                 model = ImageRequest.Builder(context)
                                     .data(localFile ?: item.thumbnailUrl)
@@ -322,19 +385,32 @@ fun WallpaperScreen(
                                     .crossfade(true)
                                     .build(),
                                 contentDescription = item.title,
-                                modifier = Modifier.fillMaxSize(),
+                                onSuccess = { backdropState.invalidate() },
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        val pageOffset = (pagerState.currentPage - pageIndex) +
+                                            pagerState.currentPageOffsetFraction
+                                        val clamped = pageOffset.coerceIn(-1f, 1f)
+                                        val absOffset = abs(clamped)
+                                        translationX = clamped * size.width * 0.28f
+                                        val s = 1f + absOffset * 0.04f
+                                        scaleX = s
+                                        scaleY = s
+                                        alpha = 1f - absOffset * 0.24f
+                                    },
                                 contentScale = ContentScale.Crop,
                             )
 
                             if (pageIndex == state.selectedIndex && state.isDownloadingSelected) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.Center)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(Color.Black.copy(alpha = 0.45f))
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                GlassSurface(
+                                    cornerRadius = 18.dp,
+                                    tintColor = scrimTint,
+                                    fillAlpha = 0.56f,
+                                    modifier = Modifier.align(Alignment.Center),
                                 ) {
                                     Row(
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
@@ -350,47 +426,48 @@ fun WallpaperScreen(
                         }
                     }
 
-                    // 顶部柔和暗角：保证状态栏与顶栏图标在浅色天空壁纸上同样清晰
+                    // 顶部轻量化同源暗角（仅 115dp，保护状态栏和顶栏按钮清晰度）
                     AnimatedVisibility(
-                        visible = hudVisible,
-                        enter = fadeIn(tween(220)),
+                        visible = isGalleryHudVisible,
+                        enter = fadeIn(tween(240)),
                         exit = fadeOut(tween(180)),
                         modifier = Modifier.align(Alignment.TopCenter),
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(150.dp)
+                                .height(115.dp)
                                 .background(
                                     Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color.Black.copy(alpha = 0.56f),
-                                            Color.Black.copy(alpha = 0.18f),
-                                            Color.Transparent,
+                                        colorStops = arrayOf(
+                                            0.0f to scrimTint.copy(alpha = 0.52f),
+                                            0.55f to scrimTint.copy(alpha = 0.16f),
+                                            1.0f to Color.Transparent,
                                         ),
                                     ),
                                 ),
                         )
                     }
 
-                    // 底部电影级渐变遮罩：承托全屏壁纸标题、故事简介、画廊条与操作底栏
+                    // 底部 44% 屏高非线性大气渐晕（使用壁纸提取深影色替代死黑，保留中段画面通透度）
                     AnimatedVisibility(
-                        visible = hudVisible,
-                        enter = fadeIn(tween(240)),
+                        visible = isGalleryHudVisible,
+                        enter = fadeIn(tween(260)),
                         exit = fadeOut(tween(200)),
                         modifier = Modifier.align(Alignment.BottomCenter),
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .fillMaxHeight(0.56f)
+                                .fillMaxHeight(0.45f)
                                 .background(
                                     Brush.verticalGradient(
                                         colorStops = arrayOf(
                                             0.0f to Color.Transparent,
-                                            0.32f to Color.Black.copy(alpha = 0.36f),
-                                            0.68f to Color.Black.copy(alpha = 0.72f),
-                                            1.0f to Color.Black.copy(alpha = 0.88f),
+                                            0.26f to scrimTint.copy(alpha = 0.16f),
+                                            0.54f to scrimTint.copy(alpha = 0.50f),
+                                            0.80f to scrimTint.copy(alpha = 0.78f),
+                                            1.0f to scrimTint.copy(alpha = 0.90f),
                                         ),
                                     ),
                                 ),
@@ -398,10 +475,10 @@ fun WallpaperScreen(
                     }
                 }
 
-                // 2. 悬浮底部信息层：完整壁纸标题 + 版权故事 + 近 8 天缩略图画廊 + 玻璃底栏
+                // 2. 画册级底部信息层 + 8 天缩略图画廊 + 动态同源色玻璃操作底栏
                 AnimatedVisibility(
-                    visible = hudVisible,
-                    enter = fadeIn(tween(240)) + slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 4 },
+                    visible = isGalleryHudVisible,
+                    enter = fadeIn(tween(240)) + slideInVertically(tween(280, easing = FastOutSlowInEasing)) { it / 4 },
                     exit = fadeOut(tween(180)) + slideOutVertically(tween(200)) { it / 4 },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -422,63 +499,113 @@ fun WallpaperScreen(
                                 .widthIn(max = 560.dp)
                                 .padding(bottom = 12.dp),
                         ) {
-                            // 完整壁纸标题与说明区
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp),
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    StatusBadge(
-                                        text = if (activeIndex == 0) {
-                                            "今日 · ${formatCompactDate(currentImage.endDate)}"
-                                        } else {
-                                            formatCompactDate(currentImage.endDate)
-                                        },
-                                        containerColor = Color.White.copy(alpha = 0.18f),
-                                        contentColor = Color.White,
+                            // 排版分层与平滑文字转场
+                            AnimatedContent(
+                                targetState = Pair(activeIndex, currentImage),
+                                contentKey = { (_, img) -> img.stableId },
+                                transitionSpec = {
+                                    (fadeIn(tween(260, easing = FastOutSlowInEasing)) +
+                                        slideInVertically(tween(260, easing = FastOutSlowInEasing)) { 14 }) togetherWith
+                                        (fadeOut(tween(160)) + slideOutVertically(tween(160)) { -10 })
+                                },
+                                label = "editorial_caption_transition",
+                            ) { (idx, img) ->
+                                val parsed = remember(img.copyright) {
+                                    WallpaperAesthetics.parseBingCopyright(img.copyright)
+                                }
+                                val titleShadow = remember {
+                                    Shadow(
+                                        color = Color.Black.copy(alpha = 0.48f),
+                                        offset = Offset(0f, 2f),
+                                        blurRadius = 12f,
                                     )
-                                    StatusBadge(
-                                        text = resolutionLabel,
-                                        containerColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.78f),
-                                        contentColor = Color.White,
-                                        borderColor = Color.White.copy(alpha = 0.25f),
+                                }
+                                val bodyShadow = remember {
+                                    Shadow(
+                                        color = Color.Black.copy(alpha = 0.42f),
+                                        offset = Offset(0f, 1.5f),
+                                        blurRadius = 8f,
                                     )
                                 }
 
-                                Spacer(modifier = Modifier.height(10.dp))
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 20.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        StatusBadge(
+                                            text = if (idx == 0) {
+                                                "今日 · ${formatCompactDate(img.endDate)}"
+                                            } else {
+                                                formatCompactDate(img.endDate)
+                                            },
+                                            containerColor = scrimTint.copy(alpha = 0.48f),
+                                            contentColor = Color.White,
+                                        )
+                                        StatusBadge(
+                                            text = resolutionLabel,
+                                            containerColor = accentColor.copy(alpha = 0.90f),
+                                            contentColor = Color.White,
+                                            highlightAlpha = 0.48f,
+                                        )
+                                    }
 
-                                Text(
-                                    text = currentImage.title,
-                                    style = MiuixTheme.textStyles.title2,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                    Spacer(modifier = Modifier.height(10.dp))
 
-                                if (currentImage.copyright.isNotBlank()) {
-                                    Spacer(modifier = Modifier.height(5.dp))
                                     Text(
-                                        text = currentImage.copyright,
-                                        style = MiuixTheme.textStyles.footnote1,
-                                        color = Color.White.copy(alpha = 0.82f),
+                                        text = img.title,
+                                        style = MiuixTheme.textStyles.title2.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = (-0.4).sp,
+                                            shadow = titleShadow,
+                                        ),
+                                        color = Color.White,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+
+                                    if (parsed.story.isNotBlank()) {
+                                        Spacer(modifier = Modifier.height(5.dp))
+                                        Text(
+                                            text = parsed.story,
+                                            style = MiuixTheme.textStyles.footnote1.copy(
+                                                lineHeight = 19.sp,
+                                                shadow = bodyShadow,
+                                            ),
+                                            color = Color.White.copy(alpha = 0.90f),
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+
+                                    if (parsed.credit.isNotBlank()) {
+                                        Spacer(modifier = Modifier.height(3.dp))
+                                        Text(
+                                            text = parsed.credit,
+                                            style = MiuixTheme.textStyles.footnote2.copy(
+                                                fontSize = 11.sp,
+                                                letterSpacing = 0.2.sp,
+                                            ),
+                                            color = Color.White.copy(alpha = 0.58f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
 
-                            // 近 8 天可视化缩略图画廊条
+                            // 近 8 天实图缩略图画廊条（选中态带动态同源主色外晕与高光白框）
                             if (state.archive.size > 1) {
                                 Spacer(modifier = Modifier.height(14.dp))
                                 ArchiveThumbnailStrip(
                                     archive = state.archive,
                                     cachedFiles = state.cachedFiles,
                                     selectedIndex = activeIndex,
+                                    accentColor = accentColor,
                                     onSelect = { index ->
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         scope.launch {
@@ -491,12 +618,15 @@ fun WallpaperScreen(
 
                             Spacer(modifier = Modifier.height(14.dp))
 
-                            // 底部悬浮玻璃操作胶囊
+                            // 实时 AGSL 液态玻璃主操作底栏（折射下方壁纸 + 边缘 RGB 色散 + Glisse 高光棱线）
                             GlassActionBar(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp),
-                                surfaceModifier = glassSurfaceModifier,
+                                tintColor = scrimTint,
+                                backdropState = backdropState,
+                                liquidGlassEnabled = liquidGlassEnabled,
+                                invalidationReader = pagerInvalidator,
                             ) {
                                 // 查看原图缩放
                                 GlassCircleButton(
@@ -506,6 +636,7 @@ fun WallpaperScreen(
                                     },
                                     enabled = state.imageFile != null,
                                     size = 46.dp,
+                                    tintColor = scrimTint,
                                 ) {
                                     Icon(
                                         painter = painterResource(R.drawable.ic_zoom_reset),
@@ -516,58 +647,41 @@ fun WallpaperScreen(
                                 }
 
                                 // 存相册
-                                Box(
-                                    modifier = Modifier
-                                        .height(46.dp)
-                                        .clip(RoundedCornerShape(23.dp))
-                                        .background(Color.White.copy(alpha = 0.16f))
-                                        .border(
-                                            BorderStroke(0.75.dp, Color.White.copy(alpha = 0.20f)),
-                                            RoundedCornerShape(23.dp),
-                                        )
-                                        .clickable(
-                                            enabled = state.imageFile != null && !state.isSavingToGallery && !state.isDownloadingSelected,
-                                        ) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            requestSaveToGallery()
-                                        }
-                                        .padding(horizontal = 16.dp),
-                                    contentAlignment = Alignment.Center,
+                                SpecularSecondaryPillButton(
+                                    enabled = state.imageFile != null && !state.isSavingToGallery && !state.isDownloadingSelected,
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        requestSaveToGallery()
+                                    },
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        if (state.isSavingToGallery) {
-                                            InfiniteProgressIndicator(modifier = Modifier.size(16.dp))
-                                        } else {
-                                            Icon(
-                                                painter = painterResource(R.drawable.ic_save_gallery),
-                                                contentDescription = "保存到相册",
-                                                tint = Color.White,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        }
-                                        Text(
-                                            text = if (state.isSavingToGallery) "保存中" else "存相册",
-                                            style = MiuixTheme.textStyles.body2,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = Color.White,
+                                    if (state.isSavingToGallery) {
+                                        InfiniteProgressIndicator(modifier = Modifier.size(16.dp))
+                                    } else {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_save_gallery),
+                                            contentDescription = "保存到相册",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(18.dp),
                                         )
                                     }
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (state.isSavingToGallery) "保存中" else "存相册",
+                                        style = MiuixTheme.textStyles.body2,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White,
+                                    )
                                 }
 
-                                // 主按钮：设为壁纸
-                                Button(
+                                // 动态同源色「设为壁纸」光学主按钮
+                                SpecularPrimaryButton(
+                                    accentColor = accentColor,
+                                    enabled = state.imageFile != null && !state.isSettingWallpaper && !state.isDownloadingSelected,
+                                    modifier = Modifier.weight(1f),
                                     onClick = {
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         viewModel.applyWallpaperNow()
                                     },
-                                    enabled = state.imageFile != null && !state.isSettingWallpaper && !state.isDownloadingSelected,
-                                    colors = ButtonDefaults.buttonColorsPrimary(),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(46.dp),
                                 ) {
                                     if (state.isSettingWallpaper) {
                                         InfiniteProgressIndicator(modifier = Modifier.size(18.dp))
@@ -576,21 +690,21 @@ fun WallpaperScreen(
                                             text = "正在应用…",
                                             style = MiuixTheme.textStyles.body1,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = MiuixTheme.colorScheme.onPrimary,
+                                            color = Color.White,
                                         )
                                     } else {
                                         Icon(
                                             painter = painterResource(R.drawable.ic_wallpaper),
                                             contentDescription = null,
-                                            tint = MiuixTheme.colorScheme.onPrimary,
+                                            tint = Color.White,
                                             modifier = Modifier.size(18.dp),
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
                                             text = "设为壁纸",
                                             style = MiuixTheme.textStyles.body1,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MiuixTheme.colorScheme.onPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
                                         )
                                     }
                                 }
@@ -598,12 +712,45 @@ fun WallpaperScreen(
                         }
                     }
                 }
+
+                // 3. 锁屏时钟实景预演层（所见即所得，自动适配顶部亮暗反色，支持双风格切换）
+                AnimatedVisibility(
+                    visible = previewMode == PreviewMode.LOCKSCREEN,
+                    enter = fadeIn(tween(280, easing = FastOutSlowInEasing)),
+                    exit = fadeOut(tween(200)),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    LockScreenLivePreviewOverlay(
+                        isTopRegionLight = targetPalette.isTopRegionLight,
+                        accentColor = accentColor,
+                        scrimTint = scrimTint,
+                        glowColor = glowColor,
+                        clockStyle = lockClockStyle,
+                        canApply = state.imageFile != null && !state.isSettingWallpaper && !state.isDownloadingSelected,
+                        isApplying = state.isSettingWallpaper,
+                        backdropState = backdropState,
+                        liquidGlassEnabled = liquidGlassEnabled,
+                        invalidationReader = pagerInvalidator,
+                        onToggleStyle = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            lockClockStyle = (lockClockStyle + 1) % 2
+                        },
+                        onApply = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            viewModel.applyWallpaperNow()
+                        },
+                        onExit = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            previewMode = PreviewMode.GALLERY
+                        },
+                    )
+                }
             }
         }
 
-        // 3. 悬浮极简顶栏（始终位于状态栏下方，轻点壁纸可隐藏）
+        // 4. 悬浮液态玻璃极简顶栏（实时折射顶部壁纸，按压呈现水滴微胀与触点高光）
         AnimatedVisibility(
-            visible = hudVisible || uiState !is WallpaperUiState.Success,
+            visible = isGalleryHudVisible || uiState !is WallpaperUiState.Success,
             enter = fadeIn(tween(220)) + slideInVertically(tween(240, easing = FastOutSlowInEasing)) { -it / 2 },
             exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 2 },
             modifier = Modifier
@@ -618,8 +765,11 @@ fun WallpaperScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 GlassSurface(
-                    shape = RoundedCornerShape(22.dp),
-                    surfaceModifier = glassSurfaceModifier,
+                    cornerRadius = 22.dp,
+                    tintColor = scrimTint,
+                    backdropState = backdropState,
+                    liquidGlassEnabled = liquidGlassEnabled,
+                    invalidationReader = activePagerInvalidator,
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
@@ -643,14 +793,37 @@ fun WallpaperScreen(
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    if (successState != null) {
+                        GlassCircleButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                previewMode = PreviewMode.LOCKSCREEN
+                            },
+                            tintColor = scrimTint,
+                            backdropState = backdropState,
+                            liquidGlassEnabled = liquidGlassEnabled,
+                            invalidationReader = activePagerInvalidator,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_lock_preview),
+                                contentDescription = "锁屏实景预演",
+                                tint = Color.White,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    }
+
                     GlassCircleButton(
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.loadArchive(forceRefreshImage = true)
                         },
                         enabled = !isRefreshing,
-                        surfaceModifier = glassSurfaceModifier,
+                        tintColor = scrimTint,
+                        backdropState = backdropState,
+                        liquidGlassEnabled = liquidGlassEnabled,
+                        invalidationReader = activePagerInvalidator,
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_refresh),
@@ -667,7 +840,10 @@ fun WallpaperScreen(
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             showSettings = true
                         },
-                        surfaceModifier = glassSurfaceModifier,
+                        tintColor = scrimTint,
+                        backdropState = backdropState,
+                        liquidGlassEnabled = liquidGlassEnabled,
+                        invalidationReader = activePagerInvalidator,
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_tune),
@@ -680,7 +856,7 @@ fun WallpaperScreen(
             }
         }
 
-        // 4. 悬浮状态提示胶囊（顶栏正下方，不挤压页面布局）
+        // 5. 悬浮液态玻璃状态提示胶囊
         AnimatedVisibility(
             visible = !activeToast.isNullOrBlank() && !showSettings,
             enter = fadeIn(tween(200)) + slideInVertically(tween(220)) { -it / 2 },
@@ -691,9 +867,13 @@ fun WallpaperScreen(
                 .padding(top = 64.dp, start = 20.dp, end = 20.dp),
         ) {
             GlassSurface(
-                shape = RoundedCornerShape(18.dp),
-                containerColor = Color.Black.copy(alpha = 0.68f),
-                surfaceModifier = glassSurfaceModifier,
+                cornerRadius = 18.dp,
+                tintColor = scrimTint,
+                fillAlpha = 0.72f,
+                liquidTintAlpha = 0.34f,
+                backdropState = backdropState,
+                liquidGlassEnabled = liquidGlassEnabled,
+                invalidationReader = activePagerInvalidator,
             ) {
                 Text(
                     text = activeToast.orEmpty(),
@@ -706,7 +886,7 @@ fun WallpaperScreen(
             }
         }
 
-        // 5. 独立设置页（Miuix Scaffold 承载，下拉菜单 100% 正常展开，滚动零留白）
+        // 6. 独立设置页（Miuix Scaffold 承载）
         AnimatedVisibility(
             visible = showSettings,
             enter = slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(220)),
@@ -744,7 +924,7 @@ fun WallpaperScreen(
             }
         }
 
-        // 6. 原图手势缩放查看器（全屏无裁剪细节审视，带完整标题与版权信息）
+        // 7. 原图手势缩放查看器
         val previewFile = successState?.imageFile
         AnimatedVisibility(
             visible = showZoomViewer && previewFile != null,
@@ -753,10 +933,12 @@ fun WallpaperScreen(
             exit = fadeOut(tween(200, easing = FastOutSlowInEasing)) +
                 scaleOut(targetScale = 0.96f, animationSpec = tween(200, easing = FastOutSlowInEasing)),
         ) {
-            if (previewFile != null && successState != null) {
+            if (previewFile != null) {
                 FullscreenWallpaperOverlay(
                     imageFile = previewFile,
                     image = successState.currentImage,
+                    accentColor = accentColor,
+                    scrimTint = scrimTint,
                     backProgress = zoomBackProgress,
                     backSwipeEdge = zoomBackEdge,
                     onDismiss = { showZoomViewer = false },
@@ -770,11 +952,323 @@ fun WallpaperScreen(
     }
 }
 
+/**
+ * 锁屏实时预览层：居中大时钟 / 左上杂志时钟双风格切换，自动感知壁纸顶部明暗反色。
+ */
+@Composable
+private fun LockScreenLivePreviewOverlay(
+    isTopRegionLight: Boolean,
+    accentColor: Color,
+    scrimTint: Color,
+    glowColor: Color,
+    clockStyle: Int,
+    canApply: Boolean,
+    isApplying: Boolean,
+    backdropState: LiquidGlassBackdropState,
+    liquidGlassEnabled: Boolean,
+    invalidationReader: () -> Unit,
+    onToggleStyle: () -> Unit,
+    onApply: () -> Unit,
+    onExit: () -> Unit,
+) {
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowMillis = System.currentTimeMillis()
+            delay(15_000L)
+        }
+    }
+
+    val date = remember(nowMillis) { Date(nowMillis) }
+    val timeText = remember(nowMillis) { SimpleDateFormat("HH:mm", Locale.getDefault()).format(date) }
+    val hourText = remember(nowMillis) { SimpleDateFormat("HH", Locale.getDefault()).format(date) }
+    val minuteText = remember(nowMillis) { SimpleDateFormat("mm", Locale.getDefault()).format(date) }
+    val dateLine = remember(nowMillis) {
+        SimpleDateFormat("M月d日 EEEE", Locale.SIMPLIFIED_CHINESE).format(date)
+    }
+
+    val clockPrimaryColor = if (isTopRegionLight) Color(0xFF151924) else Color.White
+    val clockSecondaryColor = if (isTopRegionLight) {
+        Color(0xFF151924).copy(alpha = 0.78f)
+    } else {
+        Color.White.copy(alpha = 0.88f)
+    }
+    val clockShadow = remember(isTopRegionLight, glowColor) {
+        if (isTopRegionLight) {
+            Shadow(color = Color.White.copy(alpha = 0.55f), offset = Offset(0f, 1f), blurRadius = 10f)
+        } else {
+            Shadow(color = glowColor.copy(alpha = 0.35f), offset = Offset(0f, 4f), blurRadius = 24f)
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // 点击时钟区直接切换居中/杂志风格
+        AnimatedContent(
+            targetState = clockStyle,
+            transitionSpec = {
+                (fadeIn(tween(260)) + scaleIn(initialScale = 0.96f, animationSpec = tween(260))) togetherWith
+                    (fadeOut(tween(180)) + scaleOut(targetScale = 0.96f, animationSpec = tween(180)))
+            },
+            label = "lockscreen_clock_style",
+            modifier = Modifier
+                .align(if (clockStyle == 0) Alignment.TopCenter else Alignment.TopStart)
+                .statusBarsPadding()
+                .padding(top = 56.dp, start = 28.dp, end = 28.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onToggleStyle,
+                ),
+        ) { style ->
+            if (style == 0) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = dateLine,
+                        style = MiuixTheme.textStyles.body1.copy(
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 1.2.sp,
+                            shadow = clockShadow,
+                        ),
+                        color = clockSecondaryColor,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = timeText,
+                        style = TextStyle(
+                            fontSize = 86.sp,
+                            lineHeight = 90.sp,
+                            fontWeight = FontWeight.Light,
+                            letterSpacing = (-2.5).sp,
+                            shadow = clockShadow,
+                        ),
+                        color = clockPrimaryColor,
+                    )
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .width(4.dp)
+                            .height(112.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(accentColor),
+                    )
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Column {
+                        Text(
+                            text = dateLine,
+                            style = MiuixTheme.textStyles.footnote1.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 1.sp,
+                                shadow = clockShadow,
+                            ),
+                            color = clockSecondaryColor,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "$hourText\n$minuteText",
+                            style = TextStyle(
+                                fontSize = 66.sp,
+                                lineHeight = 64.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-1.5).sp,
+                                shadow = clockShadow,
+                            ),
+                            color = clockPrimaryColor,
+                        )
+                    }
+                }
+            }
+        }
+
+        // 底部轻量化液态玻璃锁屏预演控制胶囊
+        GlassSurface(
+            cornerRadius = 26.dp,
+            tintColor = scrimTint,
+            fillAlpha = 0.54f,
+            liquidTintAlpha = 0.20f,
+            backdropState = backdropState,
+            liquidGlassEnabled = liquidGlassEnabled,
+            invalidationReader = invalidationReader,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 22.dp, start = 20.dp, end = 20.dp),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(19.dp))
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .clickable(onClick = onToggleStyle)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        text = if (clockStyle == 0) "杂志时钟" else "居中时钟",
+                        style = MiuixTheme.textStyles.footnote1,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(19.dp))
+                        .background(accentColor.copy(alpha = if (canApply) 0.96f else 0.45f))
+                        .clickable(enabled = canApply, onClick = onApply)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        text = if (isApplying) "应用中…" else "设为壁纸",
+                        style = MiuixTheme.textStyles.footnote1,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(19.dp))
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .clickable(onClick = onExit)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        text = "退出",
+                        style = MiuixTheme.textStyles.footnote1,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White.copy(alpha = 0.92f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpecularPrimaryButton(
+    accentColor: Color,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.96f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "primary_btn_scale",
+    )
+    val shape = RoundedCornerShape(23.dp)
+
+    Row(
+        modifier = modifier
+            .height(46.dp)
+            .graphicsLayer(scaleX = scale, scaleY = scale)
+            .clip(shape)
+            .background(accentColor.copy(alpha = if (enabled) 0.96f else 0.42f))
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (enabled) 0.22f else 0.06f),
+                        Color.Transparent,
+                        Color.Black.copy(alpha = 0.14f),
+                    ),
+                ),
+            )
+            .border(
+                BorderStroke(
+                    0.85.dp,
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (enabled) 0.50f else 0.18f),
+                            Color.White.copy(alpha = 0.12f),
+                        ),
+                    ),
+                ),
+                shape,
+            )
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun SpecularSecondaryPillButton(
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.95f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "secondary_btn_scale",
+    )
+    val shape = RoundedCornerShape(23.dp)
+
+    Row(
+        modifier = modifier
+            .height(46.dp)
+            .graphicsLayer(scaleX = scale, scaleY = scale)
+            .clip(shape)
+            .background(Color.White.copy(alpha = if (enabled) 0.17f else 0.08f))
+            .border(
+                BorderStroke(
+                    0.75.dp,
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.36f),
+                            Color.White.copy(alpha = 0.10f),
+                        ),
+                    ),
+                ),
+                shape,
+            )
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        content()
+    }
+}
+
 @Composable
 private fun ArchiveThumbnailStrip(
     archive: List<BingImage>,
     cachedFiles: Map<String, File>,
     selectedIndex: Int,
+    accentColor: Color,
     onSelect: (Int) -> Unit,
 ) {
     val listState = rememberLazyListState()
@@ -796,12 +1290,12 @@ private fun ArchiveThumbnailStrip(
             val selected = index == selectedIndex
             val shape = RoundedCornerShape(14.dp)
             val borderColor by animateColorAsState(
-                targetValue = if (selected) Color.White else Color.White.copy(alpha = 0.24f),
+                targetValue = if (selected) Color.White else Color.White.copy(alpha = 0.22f),
                 animationSpec = tween(220),
                 label = "thumb_border",
             )
             val scale by animateFloatAsState(
-                targetValue = if (selected) 1.05f else 1.0f,
+                targetValue = if (selected) 1.06f else 1.0f,
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioMediumBouncy,
                     stiffness = Spring.StiffnessMediumLow,
@@ -816,7 +1310,7 @@ private fun ArchiveThumbnailStrip(
                     .height(54.dp)
                     .graphicsLayer(scaleX = scale, scaleY = scale)
                     .clip(shape)
-                    .background(Color(0xFF1A2030))
+                    .background(if (selected) accentColor.copy(alpha = 0.35f) else Color(0xFF141A26))
                     .border(BorderStroke(if (selected) 2.dp else 0.75.dp, borderColor), shape)
                     .clickable { onSelect(index) },
             ) {
@@ -845,7 +1339,7 @@ private fun ArchiveThumbnailStrip(
                             Brush.verticalGradient(
                                 colors = listOf(
                                     Color.Transparent,
-                                    Color.Black.copy(alpha = if (selected) 0.45f else 0.65f),
+                                    Color.Black.copy(alpha = if (selected) 0.42f else 0.64f),
                                 ),
                             ),
                         ),
@@ -866,13 +1360,20 @@ private fun ArchiveThumbnailStrip(
 }
 
 @Composable
-private fun FullScreenLoadingState() {
+private fun FullScreenLoadingState(
+    glowColor: Color,
+    deepColor: Color,
+) {
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
         ShimmerPlaceholder(modifier = Modifier.fillMaxSize())
-        StarfieldCanvas(modifier = Modifier.fillMaxSize())
+        AmbientAtmosphereBackground(
+            glowColor = glowColor,
+            deepColor = deepColor.copy(alpha = 0.55f),
+            modifier = Modifier.fillMaxSize(),
+        )
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -881,7 +1382,7 @@ private fun FullScreenLoadingState() {
             Text(
                 text = "正在拉取 Bing 每日高清壁纸…",
                 style = MiuixTheme.textStyles.body2,
-                color = Color.White.copy(alpha = 0.82f),
+                color = Color.White.copy(alpha = 0.84f),
             )
         }
     }
@@ -890,15 +1391,19 @@ private fun FullScreenLoadingState() {
 @Composable
 private fun FullScreenErrorState(
     message: String,
+    glowColor: Color,
+    deepColor: Color,
     onRetry: () -> Unit,
 ) {
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFF0E121B)),
+        modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
-        StarfieldCanvas(modifier = Modifier.fillMaxSize())
+        AmbientAtmosphereBackground(
+            glowColor = glowColor,
+            deepColor = deepColor,
+            modifier = Modifier.fillMaxSize(),
+        )
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
@@ -932,6 +1437,8 @@ private fun FullScreenErrorState(
 private fun FullscreenWallpaperOverlay(
     imageFile: File,
     image: BingImage,
+    accentColor: Color,
+    scrimTint: Color,
     backProgress: Float,
     backSwipeEdge: Int,
     onDismiss: () -> Unit,
@@ -951,6 +1458,7 @@ private fun FullscreenWallpaperOverlay(
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val currentOnDismiss by rememberUpdatedState(onDismiss)
+    val parsed = remember(image.copyright) { WallpaperAesthetics.parseBingCopyright(image.copyright) }
 
     fun maxOffset(forScale: Float): Offset {
         val extra = (forScale - 1f).coerceAtLeast(0f)
@@ -1171,7 +1679,6 @@ private fun FullscreenWallpaperOverlay(
             contentScale = if (fillScreen) ContentScale.Crop else ContentScale.Fit,
         )
 
-        // 顶部栏：关闭 + 铺满/完整比例切换 + 重置缩放
         AnimatedVisibility(
             visible = showOverlay,
             modifier = Modifier
@@ -1185,7 +1692,7 @@ private fun FullscreenWallpaperOverlay(
                     .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent),
+                            listOf(scrimTint.copy(alpha = 0.72f), Color.Transparent),
                         ),
                     )
                     .statusBarsPadding()
@@ -1199,6 +1706,7 @@ private fun FullscreenWallpaperOverlay(
                         onDismiss()
                     },
                     size = 42.dp,
+                    tintColor = scrimTint,
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_close),
@@ -1213,7 +1721,8 @@ private fun FullscreenWallpaperOverlay(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     GlassSurface(
-                        shape = RoundedCornerShape(20.dp),
+                        cornerRadius = 20.dp,
+                        tintColor = scrimTint,
                         modifier = Modifier.clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             fillScreen = !fillScreen
@@ -1235,6 +1744,7 @@ private fun FullscreenWallpaperOverlay(
                             animateTransform(1f, Offset.Zero)
                         },
                         size = 42.dp,
+                        tintColor = scrimTint,
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_zoom_reset),
@@ -1247,7 +1757,6 @@ private fun FullscreenWallpaperOverlay(
             }
         }
 
-        // 底部完整标题、版权说明与设为壁纸按钮
         AnimatedVisibility(
             visible = showOverlay,
             modifier = Modifier
@@ -1261,7 +1770,11 @@ private fun FullscreenWallpaperOverlay(
                     .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.84f)),
+                            colorStops = arrayOf(
+                                0.0f to Color.Transparent,
+                                0.35f to scrimTint.copy(alpha = 0.56f),
+                                1.0f to scrimTint.copy(alpha = 0.90f),
+                            ),
                         ),
                     )
                     .navigationBarsPadding()
@@ -1273,36 +1786,43 @@ private fun FullscreenWallpaperOverlay(
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
                 )
-                if (image.copyright.isNotBlank()) {
+                if (parsed.story.isNotBlank()) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = image.copyright,
+                        text = parsed.story,
                         style = MiuixTheme.textStyles.footnote1,
-                        color = Color.White.copy(alpha = 0.82f),
+                        color = Color.White.copy(alpha = 0.88f),
+                    )
+                }
+                if (parsed.credit.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = parsed.credit,
+                        style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
+                        color = Color.White.copy(alpha = 0.58f),
                     )
                 }
                 Spacer(modifier = Modifier.height(16.dp))
-                Button(
+                SpecularPrimaryButton(
+                    accentColor = accentColor,
+                    enabled = true,
+                    modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onApply()
                     },
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_wallpaper),
                         contentDescription = null,
-                        tint = MiuixTheme.colorScheme.onPrimary,
+                        tint = Color.White,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "设为当前壁纸",
                         style = MiuixTheme.textStyles.body1,
-                        color = MiuixTheme.colorScheme.onPrimary,
+                        color = Color.White,
                         fontWeight = FontWeight.Bold,
                     )
                 }

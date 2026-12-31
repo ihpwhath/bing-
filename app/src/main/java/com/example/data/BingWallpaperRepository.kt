@@ -380,7 +380,7 @@ object BingWallpaperRepository {
             if (cropped != null) {
                 try {
                     FileOutputStream(outputFile).use { out ->
-                        cropped.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                        cropped.compress(Bitmap.CompressFormat.JPEG, 96, out)
                     }
                 } finally {
                     cropped.recycle()
