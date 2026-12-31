@@ -26,22 +26,28 @@ fun MyApplicationTheme(
     }
 
     MiuixTheme(controller = controller) {
-        SyncSystemBars()
+        SyncSystemBars(forceLightIcons = false)
         content()
     }
 }
 
+/**
+ * Synchronizes status bar and navigation bar icon contrast.
+ * Pass [forceLightIcons] = true when displaying a full-bleed dark-scrimmed wallpaper canvas
+ * so clock, battery, and gesture pill stay crisp white regardless of system light/dark mode.
+ */
 @Composable
-private fun SyncSystemBars() {
+fun SyncSystemBars(forceLightIcons: Boolean) {
     val view = LocalView.current
     if (view.isInEditMode) return
-    val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
+    val isDarkTheme = MiuixTheme.colorScheme.surface.luminance() < 0.5f
+    val useLightIcons = forceLightIcons || isDarkTheme
 
     SideEffect {
         val window = view.context.findActivity()?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).apply {
-            isAppearanceLightStatusBars = !isDark
-            isAppearanceLightNavigationBars = !isDark
+            isAppearanceLightStatusBars = !useLightIcons
+            isAppearanceLightNavigationBars = !useLightIcons
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false

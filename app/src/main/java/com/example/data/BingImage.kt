@@ -18,6 +18,20 @@ data class BingImage(
 ) {
     val stableId: String
         get() = "${endDate}_${urlBase.hashCode()}_m$resolutionMode"
+
+    /**
+     * 轻量缩略图地址（~15-25 KB），避免画廊条为 8 天各自拉取 1080p 原图。
+     */
+    val thumbnailUrl: String
+        get() {
+            if (urlBase.isNotBlank() && fullUrl.contains(urlBase)) {
+                val hostPrefix = fullUrl.substringBefore(urlBase)
+                if (hostPrefix.startsWith("http")) {
+                    return "${hostPrefix}${urlBase}_400x240.jpg"
+                }
+            }
+            return fallbackUrl
+        }
 }
 
 data class WallpaperApplyResult(

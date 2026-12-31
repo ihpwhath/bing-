@@ -7,7 +7,9 @@ import androidx.work.Configuration
 import coil.Coil
 import coil.ImageLoader
 import coil.ImageLoaderFactory
+import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import java.io.File
 import com.example.data.HttpClientProvider
 import com.example.data.PreferencesManager
 import com.example.diagnostics.PerfTracer
@@ -56,9 +58,16 @@ class HuanyuApplication : Application(), ImageLoaderFactory, Configuration.Provi
     override fun newImageLoader(): ImageLoader {
         return ImageLoader.Builder(this)
             .okHttpClient { HttpClientProvider.client }
+            .respectCacheHeaders(false)
             .memoryCache {
                 MemoryCache.Builder(this)
                     .maxSizePercent(0.15)
+                    .build()
+            }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(File(cacheDir, "coil_image_cache"))
+                    .maxSizeBytes(12L * 1024L * 1024L)
                     .build()
             }
             .crossfade(true)

@@ -40,6 +40,7 @@ sealed class WallpaperUiState {
         val archive: List<BingImage>,
         val selectedIndex: Int,
         val imageFile: File?,
+        val cachedFiles: Map<String, File> = emptyMap(),
         val isDownloadingSelected: Boolean = false,
         val isSettingWallpaper: Boolean = false,
         val isSavingToGallery: Boolean = false,
@@ -129,10 +130,12 @@ class WallpaperViewModel(application: Application) : AndroidViewModel(applicatio
 
             val snapshot = BingWallpaperRepository.loadCachedArchiveSnapshot(appContext, resMode)
             if (snapshot != null) {
+                val diskMap = scanCachedFilesMap(snapshot.archive)
                 _uiState.value = WallpaperUiState.Success(
                     archive = snapshot.archive,
                     selectedIndex = 0,
                     imageFile = snapshot.todayFile,
+                    cachedFiles = diskMap,
                     isDownloadingSelected = snapshot.todayFile == null || forceRefreshImage,
                 )
                 PerfTracer.record("wallpaper_cache_first_frame", startMs) {
@@ -170,13 +173,13 @@ class WallpaperViewModel(application: Application) : AndroidViewModel(applicatio
 
             val list = archiveResult.getOrThrow()
             val selectedImage = list.first()
-            val cached = withContext(Dispatchers.IO) {
-                BingWallpaperRepository.getCachedFileIfValid(appContext, selectedImage)
-            }
+            val diskMap = scanCachedFilesMap(list)
+            val cached = diskMap[selectedImage.stableId]
             _uiState.value = WallpaperUiState.Success(
                 archive = list,
                 selectedIndex = 0,
                 imageFile = cached,
+                cachedFiles = diskMap,
                 isDownloadingSelected = cached == null || forceRefreshImage,
             )
 
@@ -188,8 +191,14 @@ class WallpaperViewModel(application: Application) : AndroidViewModel(applicatio
             val downloadedFile = fileResult.getOrNull()
             _uiState.update { state ->
                 if (state is WallpaperUiState.Success && state.selectedIndex == 0) {
+                    val updatedMap = if (downloadedFile != null) {
+                        state.cachedFiles + (selectedImage.stableId to downloadedFile)
+                    } else {
+                        state.cachedFiles
+                    }
                     state.copy(
                         imageFile = downloadedFile ?: state.imageFile,
+                        cachedFiles = updatedMap,
                         isDownloadingSelected = false,
                         statusMessage = if (downloadedFile == null) {
                             fileResult.exceptionOrNull()?.localizedMessage ?: "图片下载失败"
@@ -215,14 +224,21 @@ class WallpaperViewModel(application: Application) : AndroidViewModel(applicatio
         val chosen = current.archive[index]
 
         loadJob = viewModelScope.launch {
-            val cached = withContext(Dispatchers.IO) {
-                BingWallpaperRepository.getCachedFileIfValid(appContext, chosen)
-            }
+            val cached = current.cachedFiles[chosen.stableId]?.takeIf { it.exists() }
+                ?: withContext(Dispatchers.IO) {
+                    BingWallpaperRepository.getCachedFileIfValid(appContext, chosen)
+                }
             _uiState.update { state ->
                 if (state is WallpaperUiState.Success) {
+                    val updatedMap = if (cached != null) {
+                        state.cachedFiles + (chosen.stableId to cached)
+                    } else {
+                        state.cachedFiles
+                    }
                     state.copy(
                         selectedIndex = index,
                         imageFile = cached,
+                        cachedFiles = updatedMap,
                         isDownloadingSelected = cached == null,
                         statusMessage = null,
                     )
@@ -233,10 +249,17 @@ class WallpaperViewModel(application: Application) : AndroidViewModel(applicatio
             if (cached != null) return@launch
 
             val fileResult = BingWallpaperRepository.downloadImageToCache(appContext, chosen, forceRefresh = false)
+            val downloaded = fileResult.getOrNull()
             _uiState.update { state ->
                 if (state is WallpaperUiState.Success && state.selectedIndex == index) {
+                    val updatedMap = if (downloaded != null) {
+                        state.cachedFiles + (chosen.stableId to downloaded)
+                    } else {
+                        state.cachedFiles
+                    }
                     state.copy(
-                        imageFile = fileResult.getOrNull(),
+                        imageFile = downloaded,
+                        cachedFiles = updatedMap,
                         isDownloadingSelected = false,
                         statusMessage = if (fileResult.isFailure) {
                             fileResult.exceptionOrNull()?.localizedMessage ?: "图片下载失败"
@@ -501,6 +524,16 @@ class WallpaperViewModel(application: Application) : AndroidViewModel(applicatio
             _settings.update { it.copy(cacheSize = formatted) }
         }
     }
+
+    private suspend fun scanCachedFilesMap(archive: List<BingImage>): Map<String, File> =
+        withContext(Dispatchers.IO) {
+            buildMap(archive.size) {
+                for (item in archive) {
+                    val f = BingWallpaperRepository.getCachedFileIfValid(appContext, item)
+                    if (f != null) put(item.stableId, f)
+                }
+            }
+        }
 
     private fun postStatus(message: String) {
         _uiState.update { state ->

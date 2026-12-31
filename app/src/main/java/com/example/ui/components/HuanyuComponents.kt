@@ -10,27 +10,30 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -75,8 +78,7 @@ private val StaticStarfield: List<StarPoint> = listOf(
 )
 
 /**
- * 1. 自绘组件：星空画布（StarfieldCanvas）
- * 单遍 Canvas 静态坐标绘制，零帧重排开销，自适应 Miuix 深浅色与莫奈主色光晕。
+ * 星空画布（用于加载态/错误态背景装饰）
  */
 @Composable
 fun StarfieldCanvas(
@@ -85,33 +87,21 @@ fun StarfieldCanvas(
     val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
     val primaryColor = MiuixTheme.colorScheme.primary
     val starColor = if (isDark) StarfieldDotDark else StarfieldDotLight
-    val glowAlpha = if (isDark) 0.14f else 0.08f
-    val starMultiplier = if (isDark) 1.0f else 0.65f
+    val glowAlpha = if (isDark) 0.16f else 0.10f
 
     Canvas(modifier = modifier) {
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(primaryColor.copy(alpha = glowAlpha), Color.Transparent),
-                center = Offset(size.width * 0.82f, size.height * 0.10f),
-                radius = size.minDimension * 0.75f,
+                center = Offset(size.width * 0.82f, size.height * 0.14f),
+                radius = size.minDimension * 0.8f,
             ),
-            radius = size.minDimension * 0.75f,
-            center = Offset(size.width * 0.82f, size.height * 0.10f),
+            radius = size.minDimension * 0.8f,
+            center = Offset(size.width * 0.82f, size.height * 0.14f),
         )
-
-        // Subtle constellation lines connecting top-right anchor stars
-        val lineColor = starColor.copy(alpha = if (isDark) 0.14f else 0.09f)
-        val p1 = Offset(size.width * 0.54f, size.height * 0.10f)
-        val p2 = Offset(size.width * 0.71f, size.height * 0.07f)
-        val p3 = Offset(size.width * 0.89f, size.height * 0.14f)
-        val p4 = Offset(size.width * 0.63f, size.height * 0.22f)
-        drawLine(lineColor, p1, p2, strokeWidth = 1.dp.toPx())
-        drawLine(lineColor, p2, p3, strokeWidth = 1.dp.toPx())
-        drawLine(lineColor, p1, p4, strokeWidth = 1.dp.toPx())
-
         for (star in StaticStarfield) {
             drawCircle(
-                color = starColor.copy(alpha = (star.alpha * starMultiplier).coerceIn(0f, 1f)),
+                color = starColor.copy(alpha = star.alpha.coerceIn(0f, 1f)),
                 radius = star.radiusDp.dp.toPx(),
                 center = Offset(size.width * star.xFraction, size.height * star.yFraction),
             )
@@ -120,16 +110,15 @@ fun StarfieldCanvas(
 }
 
 /**
- * 2. 自绘组件：微光占位（ShimmerPlaceholder）
- * 使用单组 LinearGradient 位移动画提供流畅骨架屏加载体验，避免骨架与转圈混用。
+ * 微光占位骨架屏
  */
 @Composable
 fun ShimmerPlaceholder(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 20.dp,
+    cornerRadius: Dp = 0.dp,
 ) {
-    val baseColor = MiuixTheme.colorScheme.surfaceContainer
-    val highlightColor = MiuixTheme.colorScheme.surfaceContainerHigh
+    val baseColor = Color(0xFF141822)
+    val highlightColor = Color(0xFF232A3B)
     val transition = rememberInfiniteTransition(label = "shimmer_transition")
     val shift by transition.animateFloat(
         initialValue = -300f,
@@ -147,56 +136,93 @@ fun ShimmerPlaceholder(
         end = Offset(shift + 380f, 260f),
     )
 
+    val shape = if (cornerRadius > 0.dp) RoundedCornerShape(cornerRadius) else RoundedCornerShape(0.dp)
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(cornerRadius))
+            .clip(shape)
             .background(brush),
     )
 }
 
 /**
- * 3. 自绘组件：悬浮底栏（FloatingBottomBar）
- * HyperOS 风格圆角悬浮操作胶囊，自带导航栏安全区避让与明暗主题层次描边。
+ * 悬浮玻璃态圆形图标按钮（用于全屏壁纸 HUD 顶栏/底栏）
  */
 @Composable
-fun FloatingBottomBar(
+fun GlassCircleButton(
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    content: @Composable RowScope.() -> Unit,
+    enabled: Boolean = true,
+    size: Dp = 44.dp,
+    surfaceModifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
 ) {
-    val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
-    val containerColor = MiuixTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.96f else 0.98f)
-    val borderColor = MiuixTheme.colorScheme.outline.copy(alpha = if (isDark) 0.45f else 0.22f)
-    val shape = RoundedCornerShape(26.dp)
-
+    val interactionSource = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .size(size)
+            .clip(CircleShape)
+            .then(surfaceModifier)
+            .background(Color.Black.copy(alpha = if (enabled) 0.34f else 0.20f))
+            .border(BorderStroke(0.75.dp, Color.White.copy(alpha = 0.24f)), CircleShape)
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .shadow(
-                    elevation = if (isDark) 12.dp else 8.dp,
-                    shape = shape,
-                    ambientColor = Color.Black.copy(alpha = 0.25f),
-                    spotColor = Color.Black.copy(alpha = 0.25f),
-                )
-                .clip(shape)
-                .background(containerColor)
-                .border(BorderStroke(0.75.dp, borderColor), shape)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            content = content,
-        )
-    }
+        content = content,
+    )
 }
 
 /**
- * 语义微型角标（用于状态提示）。
+ * 悬浮玻璃态胶囊容器（用于顶栏标题胶囊、底栏操作条、提示横幅）
+ */
+@Composable
+fun GlassSurface(
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(26.dp),
+    containerColor: Color = Color.Black.copy(alpha = 0.38f),
+    borderColor: Color = Color.White.copy(alpha = 0.22f),
+    surfaceModifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .then(surfaceModifier)
+            .background(containerColor)
+            .border(BorderStroke(0.75.dp, borderColor), shape),
+        content = content,
+    )
+}
+
+/**
+ * 悬浮玻璃态操作按钮行（底栏胶囊内部）
+ */
+@Composable
+fun GlassActionBar(
+    modifier: Modifier = Modifier,
+    surfaceModifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(28.dp)
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .then(surfaceModifier)
+            .background(Color.Black.copy(alpha = 0.42f))
+            .border(BorderStroke(0.75.dp, Color.White.copy(alpha = 0.22f)), shape)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+/**
+ * 语义微型角标（用于日期、清晰度标签等）
  */
 @Composable
 fun StatusBadge(
@@ -204,18 +230,21 @@ fun StatusBadge(
     containerColor: Color,
     contentColor: Color,
     modifier: Modifier = Modifier,
+    borderColor: Color = Color.White.copy(alpha = 0.18f),
 ) {
+    val shape = RoundedCornerShape(8.dp)
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(shape)
             .background(containerColor)
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .border(BorderStroke(0.5.dp, borderColor), shape)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
             style = MiuixTheme.textStyles.footnote2,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
             color = contentColor,
         )
     }
